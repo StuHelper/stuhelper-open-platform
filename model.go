@@ -123,7 +123,7 @@ type ReviewInput struct {
 	Revision       int64    `json:"revision"`
 	Decision       string   `json:"decision"`
 	ApprovedScopes []string `json:"approved_scopes"`
-	Policy         Policy   `json:"policy"`
+	Policy         *Policy  `json:"policy,omitempty"`
 	Note           string   `json:"note"`
 }
 type Credential struct {
@@ -211,13 +211,6 @@ type GrantRecord struct {
 	AppRevision  int64
 	UpdatedAt    time.Time
 	TerminatedAt *time.Time
-}
-type GrantSummary struct {
-	Record         GrantRecord
-	AppState       string
-	CurrentAppRev  int64
-	OwnerClosed    bool
-	AppOwnerClosed bool
 }
 type GrantCursor struct {
 	Set       bool
@@ -394,7 +387,6 @@ type Transaction interface {
 	SaveConsent(ConsentRecord) error
 	Grant(string) (GrantRecord, error)
 	OwnerGrant(string, string) (GrantRecord, error)
-	Grants(string, string, int) ([]GrantSummary, error)
 	ListGrants(string, string, time.Time, GrantCursor, int) ([]GrantListEntry, error)
 	SaveGrant(GrantRecord) error
 	TouchGrantRead(string, time.Time) error

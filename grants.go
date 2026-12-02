@@ -77,9 +77,6 @@ func formatGrantCursor(g Grant) string {
 	}
 	return rank + "|" + strconv.FormatInt(g.UpdatedAt.UTC().UnixMicro(), 10) + "|" + g.ID
 }
-func (s *Service) Grants(ctx context.Context, p Principal, after string, limit int) (Page[Grant], error) {
-	return s.ListGrants(ctx, p, "", after, limit)
-}
 func (s *Service) ListGrants(ctx context.Context, p Principal, state, after string, limit int) (Page[Grant], error) {
 	var out Page[Grant]
 	if !validOwner(p.Owner) {

@@ -3,13 +3,76 @@ package openplatform_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	op "github.com/StuHelper/stuhelper-open-platform"
 	"github.com/StuHelper/stuhelper-open-platform/httpapi"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestApplicationReviewPolicyMatchesDecisionAndPreservesExactSeconds(t *testing.T) {
+	t.Run("approval policy contract", func(t *testing.T) {
+		var doc openAPIDoc
+		if err := json.Unmarshal(op.OpenAPI(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		for schemaName, want := range map[string]float64{"Policy": 0, "ApprovalPolicy": 1} {
+			properties, _ := doc.Components.Schemas[schemaName]["properties"].(map[string]any)
+			dailyQuota, _ := properties["daily_quota"].(map[string]any)
+			if dailyQuota["minimum"] != want {
+				t.Errorf("%s daily quota minimum = %v, want %.0f", schemaName, dailyQuota["minimum"], want)
+			}
+		}
+	})
+
+	x := setup(t)
+	app := apply(t, x.s, dev, "review-test", []string{"profile"}, "public")
+	h := httpapi.Handler{Service: x.s, Authenticate: func(*http.Request) (op.Principal, error) {
+		return admin, nil
+	}}
+	review := func(key, payload string, wantStatus int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/open-platform/admin/apps/"+app.ID+"/review", strings.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != wantStatus {
+			t.Fatalf("review %s: got status %d, want %d", key, w.Code, wantStatus)
+		}
+		return w
+	}
+	review("zero-quota", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":0},"note":""}`, app.Revision), http.StatusBadRequest)
+	review("no-policy", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"note":""}`, app.Revision), http.StatusBadRequest)
+	review("token-longer-than-grant", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":71,"token_seconds":637,"daily_quota":1},"note":""}`, app.Revision), http.StatusBadRequest)
+	review("policy-not-applicable", fmt.Sprintf(`{"decision":"changes_requested","revision":%d,"approved_scopes":[],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":1},"note":"Clarify data usage"}`, app.Revision), http.StatusBadRequest)
+	review("scopes-not-applicable", fmt.Sprintf(`{"decision":"suspend","revision":%d,"approved_scopes":["profile"],"note":"Suspended"}`, app.Revision), http.StatusBadRequest)
+
+	originalPayload := fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":1},"note":"Approved"}`, app.Revision)
+	response := review("approval", originalPayload, http.StatusOK)
+	if replay := review("approval", originalPayload, http.StatusOK); replay.Body.String() != response.Body.String() {
+		t.Fatal("replaying the approved request changed its result")
+	}
+	review("approval", strings.Replace(originalPayload, `"daily_quota":1`, `"daily_quota":2`, 1), http.StatusConflict)
+	current, err := x.s.AdminApplication(ctx, admin, app.ID)
+	want := op.Policy{GrantSeconds: 637, TokenSeconds: 71, DailyQuota: 1}
+	if err != nil || current.Revision != app.Revision+1 || current.Policy != want {
+		t.Fatalf("approval must preserve second-level expiry and exact quota: %+v, err=%v", current.Policy, err)
+	}
+	review("rereview", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":1},"note":"Updated note"}`, current.Revision), http.StatusOK)
+	current, err = x.s.AdminApplication(ctx, admin, app.ID)
+	if err != nil || current.Revision != app.Revision+2 || current.Policy != want || current.Note != "Updated note" {
+		t.Fatalf("reviewing the same policy with a new note changed the fields: %+v, err=%v", current, err)
+	}
+	review("suspension", fmt.Sprintf(`{"decision":"suspend","revision":%d,"approved_scopes":[],"note":"Suspended"}`, current.Revision), http.StatusOK)
+	suspended, err := x.s.AdminApplication(ctx, admin, app.ID)
+	if err != nil || suspended.State != "suspended" || suspended.Revision != app.Revision+3 || suspended.Policy != want {
+		t.Fatalf("suspension must not replace the last reviewed policy: %+v, err=%v", suspended, err)
+	}
+}
 
 func TestAdminApplicationFilteringOrderingAndDetailStats(t *testing.T) {
 	x := setup(t)
@@ -63,7 +126,7 @@ func TestAdminApplicationFilteringOrderingAndDetailStats(t *testing.T) {
 	}
 
 	// Revoking bob's grant reduces active_grants to 1 immediately.
-	bobGrants, e := s.Grants(ctx, bob, "", 10)
+	bobGrants, e := s.ListGrants(ctx, bob, "", "", 10)
 	if e != nil || len(bobGrants.Items) != 1 {
 		t.Fatal(bobGrants, e)
 	}
