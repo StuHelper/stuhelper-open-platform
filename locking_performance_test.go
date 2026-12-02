@@ -123,7 +123,7 @@ func TestNoticesPreventUnauthenticatedAppEnumerationAvoidLockContentionAndElimin
 	}
 	counter.appCalls.Store(0)
 	counter.closedCalls.Store(0)
-	aliceGrants, err := s.Grants(ctx, alice, "", 50)
+	aliceGrants, err := s.ListGrants(ctx, alice, "", "", 50)
 	if err != nil || len(aliceGrants.Items) != 15 {
 		t.Fatalf("expected 15 active grants for alice, got %d err=%v", len(aliceGrants.Items), err)
 	}
@@ -136,7 +136,7 @@ func TestNoticesPreventUnauthenticatedAppEnumerationAvoidLockContentionAndElimin
 		student := op.Principal{Owner: fmt.Sprintf("student-notice-%d", i)}
 		_, code, ver := consent(t, s, student, app, fmt.Sprintf("st-%d", i), []string{"profile"})
 		_ = exchange(t, s, app, code, ver, cr.Secret)
-		sg, err := s.Grants(ctx, student, "", 10)
+		sg, err := s.ListGrants(ctx, student, "", "", 10)
 		if err != nil || len(sg.Items) != 1 {
 			t.Fatal(sg, err)
 		}

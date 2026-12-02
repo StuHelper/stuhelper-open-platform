@@ -377,26 +377,6 @@ func (r *Repository) LocateGrant(ctx context.Context, id string) (op.GrantRecord
 	defer cancel()
 	return decodeGrant(r.DB.QueryRowContext(ctx, `SELECT document,granted_at,updated_at,last_data_read_at FROM open_platform.grants WHERE id=$1`, id))
 }
-func (t *transaction) Grants(owner, after string, limit int) ([]op.GrantSummary, error) {
-	rows, e := t.tx.QueryContext(t.ctx, `SELECT g.document,a.state,a.revision,COALESCE(u.closed,false),COALESCE(d.closed,false) FROM open_platform.grants g JOIN open_platform.apps a ON a.id=g.app_id LEFT JOIN open_platform.owners u ON u.owner_key=g.owner_key LEFT JOIN open_platform.owners d ON d.owner_key=a.owner_key WHERE g.owner_key=$1 AND g.id>$2 ORDER BY g.id LIMIT $3`, owner, after, limit)
-	if e != nil {
-		return nil, safe(e)
-	}
-	defer rows.Close()
-	out := []op.GrantSummary{}
-	for rows.Next() {
-		var item op.GrantSummary
-		var raw []byte
-		if e = rows.Scan(&raw, &item.AppState, &item.CurrentAppRev, &item.OwnerClosed, &item.AppOwnerClosed); e != nil {
-			return nil, safe(e)
-		}
-		if json.Unmarshal(raw, &item.Record) != nil {
-			return nil, op.ErrUnavailable
-		}
-		out = append(out, item)
-	}
-	return out, safe(rows.Err())
-}
 func (t *transaction) ListGrants(owner, state string, now time.Time, cursor op.GrantCursor, limit int) ([]op.GrantListEntry, error) {
 	rows, e := t.tx.QueryContext(t.ctx, `
 WITH evaluated AS (

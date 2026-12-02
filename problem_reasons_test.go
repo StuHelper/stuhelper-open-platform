@@ -133,7 +133,7 @@ func TestProblemReasonSubcodesAndQuotaRetryAfterHeader(t *testing.T) {
 	}
 
 	// 6. revoke revision_mismatch & notice state_conflict
-	gs, e := s.Grants(ctx, alice, "", 10)
+	gs, e := s.ListGrants(ctx, alice, "", "", 10)
 	if e != nil || len(gs.Items) != 1 {
 		t.Fatal(gs, e)
 	}

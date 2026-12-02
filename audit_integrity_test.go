@@ -48,7 +48,7 @@ func TestEmptyCleanupPreservesAuditSnapshotAndMutationsRecordTargetsReasonsAndCo
 	// Issue a fresh grant, revoke it, and acknowledge via both developer session and app Basic secret.
 	_, code2, verifier2 := consent(t, s, alice, approved, "audit-consent-2", []string{"profile"})
 	_ = exchange(t, s, approved, code2, verifier2, cr.Secret)
-	grants, e := s.Grants(ctx, alice, "", 10)
+	grants, e := s.ListGrants(ctx, alice, "", "", 10)
 	if e != nil || len(grants.Items) != 1 {
 		t.Fatal(grants, e)
 	}

@@ -212,13 +212,6 @@ type GrantRecord struct {
 	UpdatedAt    time.Time
 	TerminatedAt *time.Time
 }
-type GrantSummary struct {
-	Record         GrantRecord
-	AppState       string
-	CurrentAppRev  int64
-	OwnerClosed    bool
-	AppOwnerClosed bool
-}
 type GrantCursor struct {
 	Set       bool
 	Rank      int
@@ -394,7 +387,6 @@ type Transaction interface {
 	SaveConsent(ConsentRecord) error
 	Grant(string) (GrantRecord, error)
 	OwnerGrant(string, string) (GrantRecord, error)
-	Grants(string, string, int) ([]GrantSummary, error)
 	ListGrants(string, string, time.Time, GrantCursor, int) ([]GrantListEntry, error)
 	SaveGrant(GrantRecord) error
 	TouchGrantRead(string, time.Time) error

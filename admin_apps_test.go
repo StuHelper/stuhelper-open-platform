@@ -126,7 +126,7 @@ func TestAdminApplicationFilteringOrderingAndDetailStats(t *testing.T) {
 	}
 
 	// Revoking bob's grant reduces active_grants to 1 immediately.
-	bobGrants, e := s.Grants(ctx, bob, "", 10)
+	bobGrants, e := s.ListGrants(ctx, bob, "", "", 10)
 	if e != nil || len(bobGrants.Items) != 1 {
 		t.Fatal(bobGrants, e)
 	}

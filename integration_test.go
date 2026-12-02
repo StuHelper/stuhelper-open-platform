@@ -320,7 +320,7 @@ func TestRevocationExpiryQuotaAndClosureFence(t *testing.T) {
 	if _, e := s.Read(ctx, token.AccessToken, "profile", op.Query{}); !errors.Is(e, op.ErrQuota) {
 		t.Fatal(e)
 	}
-	gs, e := s.Grants(ctx, alice, "", 50)
+	gs, e := s.ListGrants(ctx, alice, "", "", 50)
 	if e != nil || len(gs.Items) != 1 {
 		t.Fatal(gs, e)
 	}
@@ -356,7 +356,7 @@ func TestRevocationExpiryQuotaAndClosureFence(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, e := s.Read(ctx, token.AccessToken, "profile", op.Query{}); done <- e }()
 	<-x.source.entered
-	gs, e = s.Grants(ctx, alice, "", 50)
+	gs, e = s.ListGrants(ctx, alice, "", "", 50)
 	if e != nil {
 		t.Fatal(e)
 	}
