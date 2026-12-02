@@ -131,7 +131,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。 */
+        /** @description 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。 */
         post: operations["prepareConsent"];
         delete?: never;
         options?: never;
@@ -146,6 +146,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description 返回创建授权请求时保存的同意信息，包括当时已有的有效范围和到期时间。 */
         get: operations["getConsent"];
         put?: never;
         post?: never;
@@ -164,7 +165,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。 */
+        /** @description 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。 */
         post: operations["decideConsent"];
         delete?: never;
         options?: never;
@@ -321,7 +322,7 @@ export interface components {
          * @description 机器可读的细分错误原因码，用于多语言界面展示精准恢复指引。
          * @enum {string}
          */
-        ProblemReason: "consent_expired" | "consent_already_decided" | "application_revision_changed" | "revision_mismatch" | "idempotency_conflict" | "application_limit_reached" | "pending_consent_limit_reached" | "state_conflict" | "content_admission_denied" | "scope_not_authorized" | "account_closed" | "application_inactive" | "redirect_uri_mismatch" | "admin_required" | "daily_quota_exceeded";
+        ProblemReason: "consent_expired" | "consent_already_decided" | "consent_grant_changed" | "application_revision_changed" | "revision_mismatch" | "idempotency_conflict" | "application_limit_reached" | "pending_consent_limit_reached" | "state_conflict" | "content_admission_denied" | "scope_not_authorized" | "account_closed" | "application_inactive" | "redirect_uri_mismatch" | "admin_required" | "daily_quota_exceeded";
         Problem: {
             code: string;
             reason?: components["schemas"]["ProblemReason"];
@@ -406,11 +407,11 @@ export interface components {
             expires_at: string;
             /** @description Requested QQ disclosure tiers shown on the consent page; empty when no QQ scope is requested. */
             qq_tiers: ("binding_status" | "binding_status_and_number")[];
-            /** @description 当前用户对该应用仍处于有效期的已授权范围；无有效授权时为空数组。 */
+            /** @description 创建授权请求时，当前用户对该应用仍有效的已授权范围。无有效授权时为空数组。 */
             active_granted_scopes: components["schemas"]["Scope"][];
             /**
              * Format: date-time
-             * @description 当前有效授权的到期时间；无有效授权时省略。
+             * @description 创建请求时的有效授权到期时间。无有效授权时省略。
              */
             active_grant_expires_at?: string;
         };
@@ -419,7 +420,7 @@ export interface components {
             decision: "approve" | "deny";
             scopes: components["schemas"]["Scope"][];
             /**
-             * @description 同意时的范围合并方式：merge 保留当前仍有效且获批的既有范围并与本次勾选范围求并集；replace 仅保留本次勾选范围并对移除范围生成停止使用通知。
+             * @description merge 将页面展示的有效既有范围与本次勾选范围合并。replace 仅保留本次勾选的已展示范围，并对移除范围生成停止使用通知。两种方式都从确认时起按应用授权时长计算整个最终范围的到期时间。
              * @default merge
              * @enum {string}
              */

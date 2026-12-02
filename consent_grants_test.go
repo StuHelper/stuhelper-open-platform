@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,11 @@ func TestConsentSummaryComparisonAndIncrementalMergeMode(t *testing.T) {
 	if n := count(t, x.db, `SELECT count(*) FROM open_platform.notices WHERE app_id=$1`, app.ID); n != 0 {
 		t.Fatalf("merge mode emitted unexpected withdrawal notices: %d", n)
 	}
+	grants, e := s.ListGrants(ctx, alice, "active", "", 10)
+	wantRenewedExpiry := s.Now().Add(time.Duration(app.Policy.GrantSeconds) * time.Second)
+	if e != nil || len(grants.Items) != 1 || !grants.Items[0].ExpiresAt.Equal(wantRenewedExpiry) || !grants.Items[0].ExpiresAt.After(*fetched2.ActiveGrantExpiresAt) {
+		t.Fatalf("the merged grant must receive the displayed renewal duration: %+v, err=%v", grants, e)
+	}
 
 	// Replace mode explicitly drops unselected scopes and notifies only removed scopes.
 	prepared3, e := s.PrepareConsent(ctx, alice, "prep-3", op.ConsentInput{
@@ -157,6 +163,76 @@ func TestConsentSummaryComparisonAndIncrementalMergeMode(t *testing.T) {
 	noticesAfter, e := s.Notices(ctx, dev, app.ID, "", fmt.Sprint(notices.Items[0].Sequence), 10)
 	if e != nil || len(noticesAfter.Items) != 1 || noticesAfter.Items[0].Reason != "expired" {
 		t.Fatalf("expected expired notice for prior expired grant, got %+v err=%v", noticesAfter, e)
+	}
+}
+
+func TestConsentCannotRenewAGrantThatChangedAfterItWasDisplayed(t *testing.T) {
+	x := setup(t)
+	s := x.s
+	scopes := []string{"profile", "student_status", "qq_binding_details"}
+	app := approve(t, s, apply(t, s, dev, "consent-snapshot", scopes, "public"), scopes, 100)
+	tokenFor(t, s, alice, app, "initial-consent", []string{"profile"})
+	verifierHash := sha256.Sum256([]byte(strings.Repeat("a", 43)))
+	input := op.ConsentInput{
+		ClientID: app.ID, RedirectURI: app.RedirectURIs[0], State: "reviewed-consent-state",
+		Scopes: []string{"student_status"}, Challenge: base64.RawURLEncoding.EncodeToString(verifierHash[:]), Method: "S256",
+	}
+	prepared, err := s.PrepareConsent(ctx, alice, "prepare-stale", input)
+	if err != nil || !slices.Equal(prepared.ActiveGrantedScopes, []string{"profile"}) || prepared.ActiveGrantExpiresAt == nil {
+		t.Fatalf("expected only the current profile scope on the consent: %+v, err=%v", prepared, err)
+	}
+
+	// A second authorization changes the existing grant after the first was displayed.
+	x.clock.Add(10)
+	tokenFor(t, s, alice, app, "other-consent", []string{"qq_binding_details"})
+	current, err := s.ListGrants(ctx, alice, "active", "", 10)
+	if err != nil || len(current.Items) != 1 {
+		t.Fatalf("get current grant before attempting stale approval: %+v, err=%v", current, err)
+	}
+	fetched, err := s.Consent(ctx, alice, prepared.ID)
+	if err != nil || !reflect.DeepEqual(fetched, prepared) {
+		t.Fatalf("the original consent must keep the comparison shown to the user: %+v, err=%v", fetched, err)
+	}
+	x.clock.Add(10)
+	decision := op.ConsentDecision{Decision: "approve", Scopes: input.Scopes}
+	if _, err := s.Decide(ctx, alice, prepared.ID, "approve-stale", decision); !errors.Is(err, op.ErrConflict) || op.ErrorReason(err) != "consent_grant_changed" {
+		t.Fatalf("expected approval to require the displayed grant snapshot, got %v", err)
+	}
+	// Rejecting the original request still works and leaves the independent grant untouched.
+	denied, err := s.Decide(ctx, alice, prepared.ID, "deny-stale", op.ConsentDecision{Decision: "deny", Scopes: []string{}})
+	if err != nil || mustQueryParam(t, denied.RedirectURI, "error") != "access_denied" {
+		t.Fatalf("expected the request to remain undecided until refusal: %v", err)
+	}
+	after, err := s.ListGrants(ctx, alice, "active", "", 10)
+	if err != nil || len(after.Items) != 1 || !reflect.DeepEqual(after.Items[0], current.Items[0]) {
+		t.Fatalf("stale consent modified an independent grant: %+v, err=%v", after, err)
+	}
+
+	// The same application can obtain the requested scope after a fresh disclosure.
+	fresh, err := s.PrepareConsent(ctx, alice, "prepare-fresh", input)
+	if err != nil || !slices.Equal(fresh.ActiveGrantedScopes, current.Items[0].Scopes) {
+		t.Fatalf("renewed consent must disclose all previous scopes: %+v, err=%v", fresh, err)
+	}
+	approved, err := s.Decide(ctx, alice, fresh.ID, "approve-fresh", decision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := s.Decide(ctx, alice, fresh.ID, "approve-fresh", decision)
+	if err != nil || retry != approved {
+		t.Fatalf("same decision must replay without changing the authorization: %v", err)
+	}
+	token := exchange(t, s, app, mustQueryParam(t, approved.RedirectURI, "code"), strings.Repeat("a", 43), "")
+	if want := []string{"profile", "qq_binding_details", "student_status"}; !slices.Equal(strings.Fields(token.Scope), want) {
+		t.Fatalf("token scope = %q, want %v", token.Scope, want)
+	}
+	x.clock.Add(int64(app.Policy.GrantSeconds - 1))
+	almostExpired, err := s.PrepareConsent(ctx, alice, "prepare-before-expiry", input)
+	if err != nil || len(almostExpired.ActiveGrantedScopes) == 0 {
+		t.Fatalf("the currently displayed grant should still be valid: %+v, err=%v", almostExpired, err)
+	}
+	x.clock.Add(2)
+	if _, err := s.Decide(ctx, alice, almostExpired.ID, "approve-after-expiry", decision); !errors.Is(err, op.ErrConflict) || op.ErrorReason(err) != "consent_grant_changed" {
+		t.Fatalf("expected new consent when original grant expires: %v", err)
 	}
 }
 

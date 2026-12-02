@@ -37,6 +37,7 @@ scenario_tests:
     - integration_test.go#TestApplicationApprovalAndPerScopeAuthorization
     - consent_grants_test.go#TestLegacyConsentKeepsDisplayedApprovalRevision
     - consent_grants_test.go#TestConsentSummaryComparisonAndIncrementalMergeMode
+    - consent_grants_test.go#TestConsentCannotRenewAGrantThatChangedAfterItWasDisplayed
     - projection_test.go#TestAllScopesProjectionsNormalizeNilSlicesFilterInactiveScheduleAndValidateBounds
     - timeouts_and_guards_test.go#TestOutOfTxTimeoutsNilSourceQuotaErrorWhitelistRedirectParamsAndExchangeClientOracle
     - projection_test.go#TestPublicReviewsProjectionValidatesOptionalTermID

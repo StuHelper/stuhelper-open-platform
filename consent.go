@@ -52,19 +52,21 @@ func (s *Service) PrepareConsent(ctx context.Context, p Principal, key string, i
 			if e != nil {
 				return out, auditSpec{}, e
 			}
-			activeScopes, activeExpiresAt, e := s.activeGrantSnapshot(t, p.Owner, a)
+			grant, reason, e := s.consentGrant(t, p.Owner, a)
 			if e != nil {
 				return out, auditSpec{}, e
 			}
 			out = Consent{
-				QQTiers:              qqTiers(in.Scopes),
-				ID:                   id,
-				Application:          ConsentApplication{ID: a.View.ID, Name: a.View.Name, Purpose: a.View.Purpose, ClientType: a.View.ClientType, GrantSeconds: a.View.Policy.GrantSeconds},
-				Scopes:               in.Scopes,
-				ActiveGrantedScopes:  activeScopes,
-				ActiveGrantExpiresAt: activeExpiresAt,
-				RedirectURI:          in.RedirectURI,
-				ExpiresAt:            s.now().Add(5 * time.Minute),
+				QQTiers:             qqTiers(in.Scopes),
+				ID:                  id,
+				Application:         ConsentApplication{ID: a.View.ID, Name: a.View.Name, Purpose: a.View.Purpose, ClientType: a.View.ClientType, GrantSeconds: a.View.Policy.GrantSeconds},
+				Scopes:              in.Scopes,
+				ActiveGrantedScopes: activeGrantScopes(grant, reason, a.View.ApprovedScopes),
+				RedirectURI:         in.RedirectURI,
+				ExpiresAt:           s.now().Add(5 * time.Minute),
+			}
+			if len(out.ActiveGrantedScopes) != 0 {
+				out.ActiveGrantExpiresAt = &grant.View.ExpiresAt
 			}
 			e = t.SaveConsent(ConsentRecord{View: out, Owner: p.Owner, AppRevision: a.View.Revision, Input: in})
 			return out, auditSpec{actor: p.Owner, action: "consent_prepared", target: id}, e
@@ -73,27 +75,28 @@ func (s *Service) PrepareConsent(ctx context.Context, p Principal, key string, i
 	})
 	return out, e
 }
-func (s *Service) activeGrantSnapshot(t Transaction, owner string, a AppRecord) ([]string, *time.Time, error) {
+func (s *Service) consentGrant(t Transaction, owner string, a AppRecord) (GrantRecord, string, error) {
 	g, e := t.OwnerGrant(owner, a.View.ID)
 	if errors.Is(e, ErrNotFound) {
-		return []string{}, nil, nil
+		return GrantRecord{}, "", nil
 	}
-	if e != nil {
-		return nil, nil, e
+	if e != nil || g.View.State != "active" {
+		return g, "", e
 	}
 	reason, e := s.grantReason(t, g, a)
-	if e != nil {
-		return nil, nil, e
-	}
+	return g, reason, e
+}
+func activeGrantScopes(g GrantRecord, reason string, approved []string) []string {
 	if g.View.State != "active" || reason != "" {
-		return []string{}, nil, nil
+		return []string{}
 	}
-	scopes := intersection(g.View.Scopes, a.View.ApprovedScopes)
-	if len(scopes) == 0 {
-		return []string{}, nil, nil
+	return intersection(g.View.Scopes, approved)
+}
+func (c Consent) matchesActiveGrant(scopes []string, expiresAt time.Time) bool {
+	if !slices.Equal(c.ActiveGrantedScopes, scopes) {
+		return false
 	}
-	expiresAt := g.View.ExpiresAt
-	return scopes, &expiresAt, nil
+	return len(scopes) == 0 || (c.ActiveGrantExpiresAt != nil && c.ActiveGrantExpiresAt.Equal(expiresAt))
 }
 func (s *Service) Consent(ctx context.Context, p Principal, id string) (Consent, error) {
 	var out Consent
@@ -118,24 +121,6 @@ func (s *Service) Consent(ctx context.Context, p Principal, id string) (Consent,
 			return WithReason(ErrConflict, "consent_expired")
 		}
 		out = c.View
-		if out.ActiveGrantedScopes == nil {
-			out.ActiveGrantedScopes = []string{}
-		}
-		a, e := t.App(c.Input.ClientID)
-		if e != nil {
-			return e
-		}
-		if a.View.State != "active" || a.View.Revision != c.AppRevision {
-			out.ActiveGrantedScopes = []string{}
-			out.ActiveGrantExpiresAt = nil
-			return nil
-		}
-		activeScopes, activeExpiresAt, e := s.activeGrantSnapshot(t, p.Owner, a)
-		if e != nil {
-			return e
-		}
-		out.ActiveGrantedScopes = activeScopes
-		out.ActiveGrantExpiresAt = activeExpiresAt
 		return nil
 	})
 	return out, e
@@ -200,26 +185,16 @@ func (s *Service) Decide(ctx context.Context, p Principal, id, key string, in Co
 			c.Decision = in.Decision
 			c.Selected = in.Scopes
 			if in.Decision == "deny" {
-				if !subset(in.Scopes, c.Input.Scopes) || !subset(in.Scopes, a.View.ApprovedScopes) {
-					return out, auditSpec{}, WithReason(ErrForbidden, "scope_not_authorized")
-				}
 				q.Set("error", "access_denied")
 			} else {
 				now := s.now().Truncate(time.Microsecond)
-				g, gErr := t.OwnerGrant(p.Owner, a.View.ID)
-				if gErr != nil && !errors.Is(gErr, ErrNotFound) {
-					return out, auditSpec{}, gErr
+				g, priorReason, e := s.consentGrant(t, p.Owner, a)
+				if e != nil {
+					return out, auditSpec{}, e
 				}
-				existingActive := []string{}
-				priorReason := ""
-				if gErr == nil && g.View.State == "active" {
-					priorReason, e = s.grantReason(t, g, a)
-					if e != nil {
-						return out, auditSpec{}, e
-					}
-					if priorReason == "" {
-						existingActive = intersection(g.View.Scopes, a.View.ApprovedScopes)
-					}
+				existingActive := activeGrantScopes(g, priorReason, a.View.ApprovedScopes)
+				if !c.View.matchesActiveGrant(existingActive, g.View.ExpiresAt) {
+					return out, auditSpec{}, WithReason(ErrConflict, "consent_grant_changed")
 				}
 				allowedScopes := c.Input.Scopes
 				if mode == "replace" {
@@ -229,10 +204,10 @@ func (s *Service) Decide(ctx context.Context, p Principal, id, key string, in Co
 					return out, auditSpec{}, WithReason(ErrForbidden, "scope_not_authorized")
 				}
 				nextScopes := in.Scopes
-				if mode == "merge" && len(existingActive) > 0 {
+				if mode == "merge" {
 					nextScopes = union(existingActive, in.Scopes)
 				}
-				if errors.Is(gErr, ErrNotFound) {
+				if g.View.ID == "" {
 					gid, e := s.random()
 					if e != nil {
 						return out, auditSpec{}, e

@@ -377,6 +377,7 @@ const (
 	ProblemReasonApplicationRevisionChanged ProblemReason = "application_revision_changed"
 	ProblemReasonConsentAlreadyDecided      ProblemReason = "consent_already_decided"
 	ProblemReasonConsentExpired             ProblemReason = "consent_expired"
+	ProblemReasonConsentGrantChanged        ProblemReason = "consent_grant_changed"
 	ProblemReasonContentAdmissionDenied     ProblemReason = "content_admission_denied"
 	ProblemReasonDailyQuotaExceeded         ProblemReason = "daily_quota_exceeded"
 	ProblemReasonIdempotencyConflict        ProblemReason = "idempotency_conflict"
@@ -403,6 +404,8 @@ func (e ProblemReason) Valid() bool {
 	case ProblemReasonConsentAlreadyDecided:
 		return true
 	case ProblemReasonConsentExpired:
+		return true
+	case ProblemReasonConsentGrantChanged:
 		return true
 	case ProblemReasonContentAdmissionDenied:
 		return true
@@ -670,10 +673,10 @@ type CatalogItem struct {
 
 // Consent defines model for Consent.
 type Consent struct {
-	// ActiveGrantExpiresAt 当前有效授权的到期时间；无有效授权时省略。
+	// ActiveGrantExpiresAt 创建请求时的有效授权到期时间。无有效授权时省略。
 	ActiveGrantExpiresAt *time.Time `json:"active_grant_expires_at,omitempty"`
 
-	// ActiveGrantedScopes 当前用户对该应用仍处于有效期的已授权范围；无有效授权时为空数组。
+	// ActiveGrantedScopes 创建授权请求时，当前用户对该应用仍有效的已授权范围。无有效授权时为空数组。
 	ActiveGrantedScopes []Scope `json:"active_granted_scopes"`
 
 	// Application 面向授权同意页展示的应用公开摘要，不暴露开发者管理字段。
@@ -706,7 +709,7 @@ type ConsentApplicationClientType string
 type ConsentDecision struct {
 	Decision ConsentDecisionDecision `json:"decision"`
 
-	// Mode 同意时的范围合并方式：merge 保留当前仍有效且获批的既有范围并与本次勾选范围求并集；replace 仅保留本次勾选范围并对移除范围生成停止使用通知。
+	// Mode merge 将页面展示的有效既有范围与本次勾选范围合并。replace 仅保留本次勾选的已展示范围，并对移除范围生成停止使用通知。两种方式都从确认时起按应用授权时长计算整个最终范围的到期时间。
 	Mode   *ConsentDecisionMode `json:"mode,omitempty"`
 	Scopes []Scope              `json:"scopes"`
 }
@@ -714,7 +717,7 @@ type ConsentDecision struct {
 // ConsentDecisionDecision defines model for ConsentDecision.Decision.
 type ConsentDecisionDecision string
 
-// ConsentDecisionMode 同意时的范围合并方式：merge 保留当前仍有效且获批的既有范围并与本次勾选范围求并集；replace 仅保留本次勾选范围并对移除范围生成停止使用通知。
+// ConsentDecisionMode merge 将页面展示的有效既有范围与本次勾选范围合并。replace 仅保留本次勾选的已展示范围，并对移除范围生成停止使用通知。两种方式都从确认时起按应用授权时长计算整个最终范围的到期时间。
 type ConsentDecisionMode string
 
 // ConsentInput defines model for ConsentInput.
@@ -1378,28 +1381,30 @@ type ClientInterface interface {
 	// PrepareConsentWithBody performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 	PrepareConsentWithBody(ctx context.Context, params *PrepareConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PrepareConsent performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 	PrepareConsent(ctx context.Context, params *PrepareConsentParams, body PrepareConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetConsent performs a GET /api/v1/open-platform/consents/{id} (the `GetConsent` operationId) request.
+	//
+	// 返回创建授权请求时保存的同意信息，包括当时已有的有效范围和到期时间。.
 	GetConsent(ctx context.Context, id ResourceIdPath, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DecideConsentWithBody performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+	// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 	DecideConsentWithBody(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DecideConsent performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+	// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 	DecideConsent(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, body DecideConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReadAuthorizedData performs a GET /api/v1/open-platform/data/{scope} (the `ReadAuthorizedData` operationId) request.
@@ -1718,7 +1723,7 @@ func (c *Client) ResubmitApplication(ctx context.Context, id ResourceIdPath, par
 // PrepareConsentWithBody performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request,
 // with any type of body and a specified content type.
 //
-// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 func (c *Client) PrepareConsentWithBody(ctx context.Context, params *PrepareConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPrepareConsentRequestWithBody(c.Server, params, contentType, body)
 	if err != nil {
@@ -1734,7 +1739,7 @@ func (c *Client) PrepareConsentWithBody(ctx context.Context, params *PrepareCons
 // PrepareConsent performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 func (c *Client) PrepareConsent(ctx context.Context, params *PrepareConsentParams, body PrepareConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPrepareConsentRequest(c.Server, params, body)
 	if err != nil {
@@ -1748,6 +1753,8 @@ func (c *Client) PrepareConsent(ctx context.Context, params *PrepareConsentParam
 }
 
 // GetConsent performs a GET /api/v1/open-platform/consents/{id} (the `GetConsent` operationId) request.
+//
+// 返回创建授权请求时保存的同意信息，包括当时已有的有效范围和到期时间。.
 func (c *Client) GetConsent(ctx context.Context, id ResourceIdPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetConsentRequest(c.Server, id)
 	if err != nil {
@@ -1763,7 +1770,7 @@ func (c *Client) GetConsent(ctx context.Context, id ResourceIdPath, reqEditors .
 // DecideConsentWithBody performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request,
 // with any type of body and a specified content type.
 //
-// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 func (c *Client) DecideConsentWithBody(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDecideConsentRequestWithBody(c.Server, id, params, contentType, body)
 	if err != nil {
@@ -1779,7 +1786,7 @@ func (c *Client) DecideConsentWithBody(ctx context.Context, id ResourceIdPath, p
 // DecideConsent performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 func (c *Client) DecideConsent(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, body DecideConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDecideConsentRequest(c.Server, id, params, body)
 	if err != nil {
@@ -3260,7 +3267,7 @@ type ClientWithResponsesInterface interface {
 	// PrepareConsentWithBodyWithResponse performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	PrepareConsentWithBodyWithResponse(ctx context.Context, params *PrepareConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PrepareConsentResponse, error)
@@ -3268,10 +3275,12 @@ type ClientWithResponsesInterface interface {
 	// PrepareConsentWithResponse performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 	PrepareConsentWithResponse(ctx context.Context, params *PrepareConsentParams, body PrepareConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*PrepareConsentResponse, error)
 
 	// GetConsentWithResponse performs a GET /api/v1/open-platform/consents/{id} (the `GetConsent` operationId) request.
+	//
+	// 返回创建授权请求时保存的同意信息，包括当时已有的有效范围和到期时间。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetConsentWithResponse(ctx context.Context, id ResourceIdPath, reqEditors ...RequestEditorFn) (*GetConsentResponse, error)
@@ -3279,7 +3288,7 @@ type ClientWithResponsesInterface interface {
 	// DecideConsentWithBodyWithResponse performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+	// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	DecideConsentWithBodyWithResponse(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecideConsentResponse, error)
@@ -3287,7 +3296,7 @@ type ClientWithResponsesInterface interface {
 	// DecideConsentWithResponse performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+	// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 	DecideConsentWithResponse(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, body DecideConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*DecideConsentResponse, error)
 
 	// ReadAuthorizedDataWithResponse performs a GET /api/v1/open-platform/data/{scope} (the `ReadAuthorizedData` operationId) request.
@@ -5389,7 +5398,7 @@ func (c *ClientWithResponses) ResubmitApplicationWithResponse(ctx context.Contex
 // PrepareConsentWithBodyWithResponse performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request,
 // with any type of body and a specified content type.
 //
-// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) PrepareConsentWithBodyWithResponse(ctx context.Context, params *PrepareConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PrepareConsentResponse, error) {
@@ -5403,7 +5412,7 @@ func (c *ClientWithResponses) PrepareConsentWithBodyWithResponse(ctx context.Con
 // PrepareConsentWithResponse performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 func (c *ClientWithResponses) PrepareConsentWithResponse(ctx context.Context, params *PrepareConsentParams, body PrepareConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*PrepareConsentResponse, error) {
 	rsp, err := c.PrepareConsent(ctx, params, body, reqEditors...)
 	if err != nil {
@@ -5413,6 +5422,8 @@ func (c *ClientWithResponses) PrepareConsentWithResponse(ctx context.Context, pa
 }
 
 // GetConsentWithResponse performs a GET /api/v1/open-platform/consents/{id} (the `GetConsent` operationId) request.
+//
+// 返回创建授权请求时保存的同意信息，包括当时已有的有效范围和到期时间。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetConsentWithResponse(ctx context.Context, id ResourceIdPath, reqEditors ...RequestEditorFn) (*GetConsentResponse, error) {
@@ -5426,7 +5437,7 @@ func (c *ClientWithResponses) GetConsentWithResponse(ctx context.Context, id Res
 // DecideConsentWithBodyWithResponse performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request,
 // with any type of body and a specified content type.
 //
-// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) DecideConsentWithBodyWithResponse(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecideConsentResponse, error) {
@@ -5440,7 +5451,7 @@ func (c *ClientWithResponses) DecideConsentWithBodyWithResponse(ctx context.Cont
 // DecideConsentWithResponse performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 func (c *ClientWithResponses) DecideConsentWithResponse(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, body DecideConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*DecideConsentResponse, error) {
 	rsp, err := c.DecideConsent(ctx, id, params, body, reqEditors...)
 	if err != nil {
