@@ -1,7 +1,7 @@
 ---
 type: development
 status: Accepted
-updated: 2026-11-21
+updated: 2026-12-02
 ---
 
 # 开放平台验证记录
@@ -16,7 +16,7 @@ develop 的独立模块检查通过。检查包含仓库和 SQL 边界、文档�
 
 `module.yaml` 登记 OP-01 至 OP-11、AUDIT-01 和 RET-05。已登记的测试覆盖审批与范围交集、授权码重放、撤回时的在途读取、QQ 双档、审计快照和有界清理。
 
-StuHelper v0.1.31 的正式源码组合固定开放平台 v0.1.1。实际运行状态由运维发布记录维护。[StuHelper 发行组合](https://github.com/StuHelper/stuhelper/releases/download/v0.1.31/COMPONENTS.json)
+本地隔离 PostgreSQL 已复核审批配置下限、过期同意快照、原生端令牌交换和浏览器来源拒绝。确切发行组合由根仓各次发行的 `COMPONENTS.json` 记录。
 
 ## 待验证
 

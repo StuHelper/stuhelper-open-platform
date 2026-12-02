@@ -51,7 +51,7 @@ func (s *Service) Apply(ctx context.Context, p Principal, id, key string, in App
 				if a.Owner != p.Owner {
 					return out, auditSpec{}, ErrNotFound
 				}
-				if a.View.State == "active" || a.View.State == "suspended" || a.View.ArchivedAt != nil {
+				if (a.View.State != "pending" && a.View.State != "changes_requested") || a.View.ArchivedAt != nil {
 					return out, auditSpec{}, WithReason(ErrConflict, "state_conflict")
 				}
 				if a.View.Revision != in.Revision {
@@ -224,7 +224,11 @@ func (s *Service) Review(ctx context.Context, p Principal, id, key string, in Re
 	if e != nil {
 		return out, e
 	}
-	if in.Decision == "approve" && !policyValid(in.Policy) {
+	if in.Decision == "approve" {
+		if in.Policy == nil || !policyValid(*in.Policy) {
+			return out, ErrInput
+		}
+	} else if in.Policy != nil || len(in.ApprovedScopes) != 0 {
 		return out, ErrInput
 	}
 	e = s.transaction(ctx, p.Owner, id, func(t Transaction) error {
@@ -250,12 +254,11 @@ func (s *Service) Review(ctx context.Context, p Principal, id, key string, in Re
 				return out, auditSpec{}, ErrInput
 			}
 			now := s.now().Truncate(time.Microsecond)
-			a.UpdatedAt = now
 			switch in.Decision {
 			case "approve":
 				a.View.State = "active"
 				a.View.ApprovedScopes = in.ApprovedScopes
-				a.View.Policy = in.Policy
+				a.View.Policy = *in.Policy
 				a.TerminatedAt = nil
 			case "changes_requested":
 				a.View.State = "changes_requested"

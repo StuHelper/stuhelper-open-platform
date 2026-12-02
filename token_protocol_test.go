@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func TestTokenEndpointAcceptsBrowserFormMediaTypeAndMapsTransientErrorsTo503(t *testing.T) {
+func TestTokenEndpointAcceptsUTF8FormAndMapsTransientErrorsTo503(t *testing.T) {
 	x := setup(t)
 	s := x.s
 	h := httpapi.Handler{
@@ -37,7 +37,7 @@ func TestTokenEndpointAcceptsBrowserFormMediaTypeAndMapsTransientErrorsTo503(t *
 		t.Fatalf("expected 400 for application/jsonl without DB write, got %d %s", wBad.Code, wBad.Body.String())
 	}
 
-	goodJSON := httptest.NewRequest("POST", "/api/v1/open-platform/apps", strings.NewReader(`{"name":"Browser SPA","purpose":"test","redirect_uris":["https://spa.example/cb"],"requested_scopes":["profile"],"client_type":"public"}`))
+	goodJSON := httptest.NewRequest("POST", "/api/v1/open-platform/apps", strings.NewReader(`{"name":"Native client","purpose":"test","redirect_uris":["https://native.example/cb"],"requested_scopes":["profile"],"client_type":"public"}`))
 	goodJSON.Header.Set("Authorization", "Bearer session-dev")
 	goodJSON.Header.Set("Content-Type", "Application/JSON; charset=UTF-8")
 	goodJSON.Header.Set("Idempotency-Key", "json-charset-ok")
@@ -52,8 +52,8 @@ func TestTokenEndpointAcceptsBrowserFormMediaTypeAndMapsTransientErrorsTo503(t *
 	}
 	app := approve(t, s, created, []string{"profile"}, 100)
 
-	// 1. Browser URLSearchParams Content-Type: application/x-www-form-urlencoded;charset=UTF-8
-	_, code1, verifier1 := consent(t, s, alice, app, "browser-fetch", []string{"profile"})
+	// 1. An OAuth form can explicitly declare UTF-8.
+	_, code1, verifier1 := consent(t, s, alice, app, "utf8-form", []string{"profile"})
 	form1 := url.Values{
 		"grant_type":    {"authorization_code"},
 		"client_id":     {app.ID},
@@ -66,7 +66,7 @@ func TestTokenEndpointAcceptsBrowserFormMediaTypeAndMapsTransientErrorsTo503(t *
 	w1 := httptest.NewRecorder()
 	h.ServeHTTP(w1, req1)
 	if w1.Code != 200 {
-		t.Fatalf("browser URLSearchParams Content-Type rejected: %d %s", w1.Code, w1.Body.String())
+		t.Fatalf("UTF-8 form rejected: %d", w1.Code)
 	}
 	var tok1 op.Token
 	if err := json.Unmarshal(w1.Body.Bytes(), &tok1); err != nil || tok1.AccessToken == "" {
@@ -136,5 +136,63 @@ func TestTokenEndpointAcceptsBrowserFormMediaTypeAndMapsTransientErrorsTo503(t *
 	h.ServeHTTP(wRetry, reqRetry)
 	if wRetry.Code != 200 {
 		t.Fatalf("expected code to remain unconsumed after transient 503s, got %d %s", wRetry.Code, wRetry.Body.String())
+	}
+}
+
+func TestBrowserOriginCannotUseOpenPlatformBusinessEndpoints(t *testing.T) {
+	x := setup(t)
+	app := approve(t, x.s, apply(t, x.s, dev, "native-form", []string{"profile"}, "public"), []string{"profile"}, 1)
+	_, code, verifier := consent(t, x.s, alice, app, "native-code", []string{"profile"})
+	h := httpapi.Handler{Service: x.s}
+	form := url.Values{
+		"grant_type": {"authorization_code"}, "client_id": {app.ID},
+		"redirect_uri": {app.RedirectURIs[0]}, "code": {code}, "code_verifier": {verifier},
+	}.Encode()
+	exchange := func(origin string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/open-platform/token", strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	const browserOrigin = "https://browser.example"
+	blocked := exchange(browserOrigin)
+	if blocked.Code != http.StatusForbidden || !strings.Contains(blocked.Body.String(), `"unauthorized_client"`) || blocked.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("expected browser form exchange to be forbidden, got status %d", blocked.Code)
+	}
+	issued := exchange("")
+	var token op.Token
+	if issued.Code != http.StatusOK || json.Unmarshal(issued.Body.Bytes(), &token) != nil || token.AccessToken == "" {
+		t.Fatalf("native exchange should still have a usable code, got status %d", issued.Code)
+	}
+	const dataPath = "/api/v1/open-platform/data/profile"
+	preflight := httptest.NewRequest(http.MethodOptions, dataPath, nil)
+	preflight.Header.Set("Origin", browserOrigin)
+	preflight.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	preflight.Header.Set("Access-Control-Request-Headers", "authorization")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, preflight)
+	if w.Code != http.StatusNotFound || w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("unexpected browser preflight status %d", w.Code)
+	}
+	requestData := func(origin string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, dataPath, nil)
+		req.Header.Set("Authorization", "Bearer "+token.AccessToken)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	blocked = requestData(browserOrigin)
+	if blocked.Code != http.StatusForbidden || !strings.Contains(blocked.Body.String(), `"browser_client_unsupported"`) || x.source.calls.Load() != 0 {
+		t.Fatalf("browser origin must not reach the data source, got status %d", blocked.Code)
+	}
+	if allowed := requestData(""); allowed.Code != http.StatusOK || allowed.Header().Get("X-RateLimit-Remaining") != "0" || x.source.calls.Load() != 1 {
+		t.Fatalf("browser request must not consume native client's quota, got status %d", allowed.Code)
 	}
 }

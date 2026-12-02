@@ -80,7 +80,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 仅非 active 状态可重新提交，新的内容重新审批。 */
+        /** @description 仅待审（pending）或需要修改（changes_requested）的应用可重新提交，修改后重新审批。管理员停用和开发者主动归档的应用无法重新提交。 */
         post: operations["resubmitApplication"];
         delete?: never;
         options?: never;
@@ -97,7 +97,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 审批范围必须是申请范围子集。每次管理变更使旧授权失效，通知分页处理。 */
+        /** @description 批准时提交申请范围的非空子集和批准策略。要求修改或停用时提交空范围并省略策略。每次管理变更使旧授权失效，通知分页处理。 */
         post: operations["reviewApplication"];
         delete?: never;
         options?: never;
@@ -182,7 +182,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description 单次授权码有效期 60 秒。confidential 应用必须使用 HTTP Basic 凭据；public 应用仅使用 client_id 和 PKCE S256，不携带服务端凭据。不发行刷新令牌，交换结果不明时重新发起授权。 */
+        /** @description 授权码单次使用，有效 60 秒。机密服务端（confidential）使用 HTTP Basic 凭据和 PKCE S256；原生公有端（public）仅使用 client_id 和 PKCE S256。请求携带 Origin 时返回 403，交换结果不明时重新发起授权。 */
         post: operations["exchangeCode"];
         delete?: never;
         options?: never;
@@ -299,7 +299,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description 仅按令牌所属用户读取单一获准范围，不接受目标账号。每次读取前后检查当前应用、授权、期限与账号状态；目录和公开评价仍由提供方检查当前内容准入。按 UTC 日计应用配额并通过响应头返回余量，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。 */
+        /** @description 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态，目录和公开评价还检查当前内容准入。按 UTC 日计配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。 */
         get: operations["readAuthorizedData"];
         put?: never;
         post?: never;
@@ -322,23 +322,36 @@ export interface components {
          * @description 机器可读的细分错误原因码，用于多语言界面展示精准恢复指引。
          * @enum {string}
          */
-        ProblemReason: "consent_expired" | "consent_already_decided" | "consent_grant_changed" | "application_revision_changed" | "revision_mismatch" | "idempotency_conflict" | "application_limit_reached" | "pending_consent_limit_reached" | "state_conflict" | "content_admission_denied" | "scope_not_authorized" | "account_closed" | "application_inactive" | "redirect_uri_mismatch" | "admin_required" | "daily_quota_exceeded";
+        ProblemReason: "consent_expired" | "consent_already_decided" | "consent_grant_changed" | "application_revision_changed" | "revision_mismatch" | "idempotency_conflict" | "application_limit_reached" | "pending_consent_limit_reached" | "state_conflict" | "content_admission_denied" | "scope_not_authorized" | "account_closed" | "application_inactive" | "redirect_uri_mismatch" | "browser_client_unsupported" | "admin_required" | "daily_quota_exceeded";
         Problem: {
             code: string;
             reason?: components["schemas"]["ProblemReason"];
         };
+        /** @description 当前应用策略。未设置审批策略时，各字段显示为零。 */
         Policy: {
             grant_seconds: number;
             token_seconds: number;
             daily_quota: number;
         };
+        ApprovalPolicy: {
+            /** @description 自用户确认起应用整个授权的有效期，精确到秒。 */
+            grant_seconds: number;
+            /** @description 访问令牌有效期，精确到秒，不得超过授权有效期。 */
+            token_seconds: number;
+            /** @description 每 UTC 日的数据读取次数上限。 */
+            daily_quota: number;
+        };
+        /**
+         * @description public 为只使用 PKCE S256 的原生端，confidential 为另用 HTTP Basic 应用凭据的机密服务端。
+         * @enum {string}
+         */
+        ClientType: "public" | "confidential";
         ApplicationInput: {
             name: string;
             purpose: string;
             redirect_uris: string[];
             requested_scopes: components["schemas"]["Scope"][];
-            /** @enum {string} */
-            client_type: "public" | "confidential";
+            client_type: components["schemas"]["ClientType"];
             /** Format: int64 */
             revision?: number;
         };
@@ -349,8 +362,7 @@ export interface components {
             redirect_uris: string[];
             requested_scopes: components["schemas"]["Scope"][];
             approved_scopes: components["schemas"]["Scope"][];
-            /** @enum {string} */
-            client_type: "public" | "confidential";
+            client_type: components["schemas"]["ClientType"];
             /** @enum {string} */
             state: "pending" | "changes_requested" | "active" | "suspended";
             note: string;
@@ -369,13 +381,14 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @description 批准时必须提交策略和至少一个申请范围。要求修改或停用时填写空范围并省略策略。 */
         ReviewInput: {
             /** Format: int64 */
             revision: number;
             /** @enum {string} */
             decision: "approve" | "changes_requested" | "suspend";
             approved_scopes: components["schemas"]["Scope"][];
-            policy: components["schemas"]["Policy"];
+            policy?: components["schemas"]["ApprovalPolicy"];
             note: string;
         };
         Revision: {
@@ -491,7 +504,10 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             seen_at?: string;
-            /** @enum {string} */
+            /**
+             * @description received 表示开发者已收到，仍待提交结果。retention_exception 已声明依法保留，之后可以回报 deleted。
+             * @enum {string}
+             */
             acknowledgement?: "received" | "deleted" | "retention_exception";
             note?: string;
             /** Format: date-time */
@@ -516,8 +532,7 @@ export interface components {
             redirect_uris: string[];
             requested_scopes: components["schemas"]["Scope"][];
             approved_scopes: components["schemas"]["Scope"][];
-            /** @enum {string} */
-            client_type: "public" | "confidential";
+            client_type: components["schemas"]["ClientType"];
             /** @enum {string} */
             state: "pending" | "changes_requested" | "active" | "suspended";
             note: string;
@@ -635,7 +650,7 @@ export interface components {
         };
         OAuthProblem: {
             /** @enum {string} */
-            error: "invalid_request" | "invalid_client" | "invalid_grant" | "temporarily_unavailable";
+            error: "invalid_request" | "invalid_client" | "unauthorized_client" | "invalid_grant" | "temporarily_unavailable";
         };
         ScheduleMeeting: {
             id: string;
@@ -647,8 +662,7 @@ export interface components {
             id: string;
             name: string;
             purpose: string;
-            /** @enum {string} */
-            client_type: "public" | "confidential";
+            client_type: components["schemas"]["ClientType"];
             grant_seconds: number;
         };
     };

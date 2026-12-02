@@ -33,6 +33,7 @@ scenario_tests:
   OP-01:
     - integration_test.go#TestApplicationApprovalAndPerScopeAuthorization
     - admin_apps_test.go#TestAdminApplicationFilteringOrderingAndDetailStats
+    - admin_apps_test.go#TestApplicationReviewPolicyMatchesDecisionAndPreservesExactSeconds
   OP-02:
     - integration_test.go#TestApplicationApprovalAndPerScopeAuthorization
     - consent_grants_test.go#TestLegacyConsentKeepsDisplayedApprovalRevision
@@ -52,7 +53,8 @@ scenario_tests:
   OP-04:
     - integration_test.go#TestHTTPRejectsForgedOwnersAndUsesOAuthExchange
     - httpapi_contract_test.go#TestGeneratedServerBindingAndOpenAPIContractValidation
-    - token_protocol_test.go#TestTokenEndpointAcceptsBrowserFormMediaTypeAndMapsTransientErrorsTo503
+    - token_protocol_test.go#TestTokenEndpointAcceptsUTF8FormAndMapsTransientErrorsTo503
+    - token_protocol_test.go#TestBrowserOriginCannotUseOpenPlatformBusinessEndpoints
     - input_validation_test.go#TestMalformedUTF8NullBytesSingleLineFieldsClosureKeyAndAuditSnapshotValidation
   OP-05:
     - problem_reasons_test.go#TestProblemReasonSubcodesAndQuotaRetryAfterHeader

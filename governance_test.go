@@ -186,7 +186,7 @@ func TestQuotaHeadersPendingAckOverdueInspectionAndArchiveRetention(t *testing.T
 	if _, e = s.Apply(ctx, archDev, firstApp.ID, "resubmit-archived", op.ApplicationInput{Name: "Resubmit", Purpose: "test", RedirectURIs: []string{"https://client.example/cb"}, RequestedScopes: []string{"profile"}, ClientType: "public", Revision: archived.Revision}); !errors.Is(e, op.ErrConflict) {
 		t.Fatalf("expected resubmit of archived app to fail with ErrConflict, got %v", e)
 	}
-	if _, e = s.Review(ctx, admin, firstApp.ID, "approve-archived", op.ReviewInput{Revision: archived.Revision, Decision: "approve", ApprovedScopes: []string{"profile"}, Policy: firstApp.Policy, Note: "no"}); !errors.Is(e, op.ErrConflict) {
+	if _, e = s.Review(ctx, admin, firstApp.ID, "approve-archived", op.ReviewInput{Revision: archived.Revision, Decision: "approve", ApprovedScopes: []string{"profile"}, Policy: &firstApp.Policy, Note: "no"}); !errors.Is(e, op.ErrConflict) {
 		t.Fatalf("expected review of archived app to fail with ErrConflict, got %v", e)
 	}
 

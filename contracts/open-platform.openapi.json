@@ -346,7 +346,7 @@
     "/api/v1/open-platform/apps/{id}/submit": {
       "post": {
         "operationId": "resubmitApplication",
-        "description": "仅非 active 状态可重新提交，新的内容重新审批。",
+        "description": "仅待审（pending）或需要修改（changes_requested）的应用可重新提交，修改后重新审批。管理员停用和开发者主动归档的应用无法重新提交。",
         "security": [
           {
             "session": []
@@ -408,7 +408,7 @@
     "/api/v1/open-platform/admin/apps/{id}/review": {
       "post": {
         "operationId": "reviewApplication",
-        "description": "审批范围必须是申请范围子集。每次管理变更使旧授权失效，通知分页处理。",
+        "description": "批准时提交申请范围的非空子集和批准策略。要求修改或停用时提交空范围并省略策略。每次管理变更使旧授权失效，通知分页处理。",
         "security": [
           {
             "session": []
@@ -702,7 +702,7 @@
     "/api/v1/open-platform/token": {
       "post": {
         "operationId": "exchangeCode",
-        "description": "单次授权码有效期 60 秒。confidential 应用必须使用 HTTP Basic 凭据；public 应用仅使用 client_id 和 PKCE S256，不携带服务端凭据。不发行刷新令牌，交换结果不明时重新发起授权。",
+        "description": "授权码单次使用，有效 60 秒。机密服务端（confidential）使用 HTTP Basic 凭据和 PKCE S256；原生公有端（public）仅使用 client_id 和 PKCE S256。请求携带 Origin 时返回 403，交换结果不明时重新发起授权。",
         "security": [],
         "responses": {
           "200": {
@@ -1261,7 +1261,7 @@
     "/api/v1/open-platform/data/{scope}": {
       "get": {
         "operationId": "readAuthorizedData",
-        "description": "仅按令牌所属用户读取单一获准范围，不接受目标账号。每次读取前后检查当前应用、授权、期限与账号状态；目录和公开评价仍由提供方检查当前内容准入。按 UTC 日计应用配额并通过响应头返回余量，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。",
+        "description": "原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态，目录和公开评价还检查当前内容准入。按 UTC 日计配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。",
         "security": [
           {
             "businessToken": []
@@ -1439,6 +1439,7 @@
           "account_closed",
           "application_inactive",
           "redirect_uri_mismatch",
+          "browser_client_unsupported",
           "admin_required",
           "daily_quota_exceeded"
         ]
@@ -1461,6 +1462,7 @@
       },
       "Policy": {
         "type": "object",
+        "description": "当前应用策略。未设置审批策略时，各字段显示为零。",
         "additionalProperties": false,
         "properties": {
           "grant_seconds": {
@@ -1483,6 +1485,43 @@
           "grant_seconds",
           "token_seconds",
           "daily_quota"
+        ]
+      },
+      "ApprovalPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "grant_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 31536000,
+            "description": "自用户确认起应用整个授权的有效期，精确到秒。"
+          },
+          "token_seconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 3600,
+            "description": "访问令牌有效期，精确到秒，不得超过授权有效期。"
+          },
+          "daily_quota": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "每 UTC 日的数据读取次数上限。"
+          }
+        },
+        "required": [
+          "grant_seconds",
+          "token_seconds",
+          "daily_quota"
+        ]
+      },
+      "ClientType": {
+        "type": "string",
+        "description": "public 为只使用 PKCE S256 的原生端，confidential 为另用 HTTP Basic 应用凭据的机密服务端。",
+        "enum": [
+          "public",
+          "confidential"
         ]
       },
       "ApplicationInput": {
@@ -1517,11 +1556,7 @@
             "uniqueItems": true
           },
           "client_type": {
-            "type": "string",
-            "enum": [
-              "public",
-              "confidential"
-            ]
+            "$ref": "#/components/schemas/ClientType"
           },
           "revision": {
             "type": "integer",
@@ -1580,11 +1615,7 @@
             "uniqueItems": true
           },
           "client_type": {
-            "type": "string",
-            "enum": [
-              "public",
-              "confidential"
-            ]
+            "$ref": "#/components/schemas/ClientType"
           },
           "state": {
             "type": "string",
@@ -1643,6 +1674,7 @@
       },
       "ReviewInput": {
         "type": "object",
+        "description": "批准时必须提交策略和至少一个申请范围。要求修改或停用时填写空范围并省略策略。",
         "additionalProperties": false,
         "properties": {
           "revision": {
@@ -1666,7 +1698,7 @@
             "uniqueItems": true
           },
           "policy": {
-            "$ref": "#/components/schemas/Policy"
+            "$ref": "#/components/schemas/ApprovalPolicy"
           },
           "note": {
             "type": "string",
@@ -1677,7 +1709,6 @@
           "revision",
           "decision",
           "approved_scopes",
-          "policy",
           "note"
         ]
       },
@@ -2101,6 +2132,7 @@
           },
           "acknowledgement": {
             "type": "string",
+            "description": "received 表示开发者已收到，仍待提交结果。retention_exception 已声明依法保留，之后可以回报 deleted。",
             "enum": [
               "received",
               "deleted",
@@ -2217,11 +2249,7 @@
             "maxItems": 8
           },
           "client_type": {
-            "type": "string",
-            "enum": [
-              "public",
-              "confidential"
-            ]
+            "$ref": "#/components/schemas/ClientType"
           },
           "state": {
             "type": "string",
@@ -2705,6 +2733,7 @@
             "enum": [
               "invalid_request",
               "invalid_client",
+              "unauthorized_client",
               "invalid_grant",
               "temporarily_unavailable"
             ]
@@ -2755,11 +2784,7 @@
             "maxLength": 1000
           },
           "client_type": {
-            "type": "string",
-            "enum": [
-              "public",
-              "confidential"
-            ]
+            "$ref": "#/components/schemas/ClientType"
           },
           "grant_seconds": {
             "type": "integer",

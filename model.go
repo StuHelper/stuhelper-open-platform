@@ -123,7 +123,7 @@ type ReviewInput struct {
 	Revision       int64    `json:"revision"`
 	Decision       string   `json:"decision"`
 	ApprovedScopes []string `json:"approved_scopes"`
-	Policy         Policy   `json:"policy"`
+	Policy         *Policy  `json:"policy,omitempty"`
 	Note           string   `json:"note"`
 }
 type Credential struct {

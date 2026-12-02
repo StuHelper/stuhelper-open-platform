@@ -17,7 +17,7 @@ func TestEmptyCleanupPreservesAuditSnapshotAndMutationsRecordTargetsReasonsAndCo
 		Revision:       created.Revision,
 		Decision:       "approve",
 		ApprovedScopes: []string{"profile"},
-		Policy:         op.Policy{GrantSeconds: 600, TokenSeconds: 300, DailyQuota: 50},
+		Policy:         &op.Policy{GrantSeconds: 600, TokenSeconds: 300, DailyQuota: 50},
 		Note:           "Approved with explicit audit reason",
 	})
 	if e != nil {
