@@ -22,7 +22,7 @@ func TestQQProjectionNeverLeaksNumberForStatus(t *testing.T) {
 			t.Fatal(scope, err)
 		}
 	}
-	if _, err := project("qq_binding_details", Data{QQBinding: &QQBinding{Bound: true}}); !errors.Is(err, ErrUnavailable) {
+	if got, err := project("qq_binding_details", Data{QQBinding: &QQBinding{Bound: true}}); err != nil || got.QQBinding == nil || !got.QQBinding.Bound || got.QQBinding.Number != "" {
 		t.Fatal(err)
 	}
 	if _, err := validateScopes([]string{"qq_binding"}, false); !errors.Is(err, ErrInput) {

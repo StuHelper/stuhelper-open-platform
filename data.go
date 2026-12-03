@@ -182,8 +182,8 @@ func project(scope string, v Data) (Data, error) {
 			out.QQBinding = &QQBinding{Bound: b.Bound}
 			break
 		}
-		if b.Bound {
-			if len(b.Number) < 5 || len(b.Number) > 20 || b.Number[0] == '0' {
+		if b.Number != "" {
+			if !b.Bound || len(b.Number) < 5 || len(b.Number) > 20 || b.Number[0] == '0' {
 				return out, ErrUnavailable
 			}
 			for _, c := range b.Number {
@@ -191,8 +191,6 @@ func project(scope string, v Data) (Data, error) {
 					return out, ErrUnavailable
 				}
 			}
-		} else if b.Number != "" {
-			return out, ErrUnavailable
 		}
 		out.QQBinding = &b
 	case "profile":

@@ -590,7 +590,7 @@ export interface components {
             id: string;
             name: string;
         };
-        /** @description For qq_binding_status, number is always omitted. For qq_binding_details, number is present only when bound. Missing or faulty trusted sources return 503. */
+        /** @description bound reflects the QQ Connect and QQ number links. For qq_binding_status, number is omitted. For qq_binding_details, number is returned only if bound and verified by the OneBot code. Missing or faulty trusted sources return 503. */
         QQBinding: {
             bound: boolean;
             number?: string;
