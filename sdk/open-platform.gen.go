@@ -713,7 +713,7 @@ type Data struct {
 	Profile       *Profile       `json:"profile,omitempty"`
 	PublicReviews *[]ReviewItem  `json:"public_reviews,omitempty"`
 
-	// QqBinding For qq_binding_status, number is always omitted. For qq_binding_details, number is present only when bound. Missing or faulty trusted sources return 503.
+	// QqBinding bound reflects the QQ Connect and QQ number links. For qq_binding_status, number is omitted. For qq_binding_details, number is returned only if bound and verified by the OneBot code. Missing or faulty trusted sources return 503.
 	QqBinding *QQBinding      `json:"qq_binding,omitempty"`
 	Schedule  *[]ScheduleItem `json:"schedule,omitempty"`
 	Schools   *[]School       `json:"schools,omitempty"`
@@ -839,7 +839,7 @@ type Profile struct {
 	Nickname string `json:"nickname"`
 }
 
-// QQBinding For qq_binding_status, number is always omitted. For qq_binding_details, number is present only when bound. Missing or faulty trusted sources return 503.
+// QQBinding bound reflects the QQ Connect and QQ number links. For qq_binding_status, number is omitted. For qq_binding_details, number is returned only if bound and verified by the OneBot code. Missing or faulty trusted sources return 503.
 type QQBinding struct {
 	Bound  bool    `json:"bound"`
 	Number *string `json:"number,omitempty"`
