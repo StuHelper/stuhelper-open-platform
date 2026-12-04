@@ -154,7 +154,7 @@ func TestOutOfTxTimeoutsNilSourceQuotaErrorWhitelistRedirectParamsAndExchangeCli
 	if _, err := s.Read(ctx, tok.AccessToken, "profile", op.Query{}); err != nil {
 		t.Fatal(err)
 	}
-	gs, err := s.Grants(ctx, alice, "", 10)
+	gs, err := s.ListGrants(ctx, alice, "", "", 10)
 	if err != nil || len(gs.Items) != 1 {
 		t.Fatal(gs, err)
 	}

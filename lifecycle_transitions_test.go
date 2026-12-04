@@ -23,7 +23,7 @@ func TestRevokeAndReconsentStateMachineSuspendedResubmitAckMonotonicityAndTermin
 	_ = c1
 	_ = exchange(t, s, app, code1, v1, cr.Secret)
 
-	gs, err := s.Grants(ctx, alice, "", 10)
+	gs, err := s.ListGrants(ctx, alice, "", "", 10)
 	if err != nil || len(gs.Items) != 1 {
 		t.Fatal(gs, err)
 	}

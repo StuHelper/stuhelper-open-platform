@@ -41,24 +41,6 @@ func (e AcknowledgementStatus) Valid() bool {
 	}
 }
 
-// Defines values for AdminApplicationClientType.
-const (
-	AdminApplicationClientTypeConfidential AdminApplicationClientType = "confidential"
-	AdminApplicationClientTypePublic       AdminApplicationClientType = "public"
-)
-
-// Valid indicates whether the value is a known member of the AdminApplicationClientType enum.
-func (e AdminApplicationClientType) Valid() bool {
-	switch e {
-	case AdminApplicationClientTypeConfidential:
-		return true
-	case AdminApplicationClientTypePublic:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for AdminApplicationState.
 const (
 	AdminApplicationStateActive           AdminApplicationState = "active"
@@ -77,24 +59,6 @@ func (e AdminApplicationState) Valid() bool {
 	case AdminApplicationStatePending:
 		return true
 	case AdminApplicationStateSuspended:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ApplicationClientType.
-const (
-	ApplicationClientTypeConfidential ApplicationClientType = "confidential"
-	ApplicationClientTypePublic       ApplicationClientType = "public"
-)
-
-// Valid indicates whether the value is a known member of the ApplicationClientType enum.
-func (e ApplicationClientType) Valid() bool {
-	switch e {
-	case ApplicationClientTypeConfidential:
-		return true
-	case ApplicationClientTypePublic:
 		return true
 	default:
 		return false
@@ -125,18 +89,18 @@ func (e ApplicationState) Valid() bool {
 	}
 }
 
-// Defines values for ApplicationInputClientType.
+// Defines values for ClientType.
 const (
-	ApplicationInputClientTypeConfidential ApplicationInputClientType = "confidential"
-	ApplicationInputClientTypePublic       ApplicationInputClientType = "public"
+	Confidential ClientType = "confidential"
+	Public       ClientType = "public"
 )
 
-// Valid indicates whether the value is a known member of the ApplicationInputClientType enum.
-func (e ApplicationInputClientType) Valid() bool {
+// Valid indicates whether the value is a known member of the ClientType enum.
+func (e ClientType) Valid() bool {
 	switch e {
-	case ApplicationInputClientTypeConfidential:
+	case Confidential:
 		return true
-	case ApplicationInputClientTypePublic:
+	case Public:
 		return true
 	default:
 		return false
@@ -155,24 +119,6 @@ func (e ConsentQqTiers) Valid() bool {
 	case BindingStatus:
 		return true
 	case BindingStatusAndNumber:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ConsentApplicationClientType.
-const (
-	ConsentApplicationClientTypeConfidential ConsentApplicationClientType = "confidential"
-	ConsentApplicationClientTypePublic       ConsentApplicationClientType = "public"
-)
-
-// Valid indicates whether the value is a known member of the ConsentApplicationClientType enum.
-func (e ConsentApplicationClientType) Valid() bool {
-	switch e {
-	case ConsentApplicationClientTypeConfidential:
-		return true
-	case ConsentApplicationClientTypePublic:
 		return true
 	default:
 		return false
@@ -326,6 +272,7 @@ const (
 	InvalidGrant           OAuthProblemError = "invalid_grant"
 	InvalidRequest         OAuthProblemError = "invalid_request"
 	TemporarilyUnavailable OAuthProblemError = "temporarily_unavailable"
+	UnauthorizedClient     OAuthProblemError = "unauthorized_client"
 )
 
 // Valid indicates whether the value is a known member of the OAuthProblemError enum.
@@ -338,6 +285,8 @@ func (e OAuthProblemError) Valid() bool {
 	case InvalidRequest:
 		return true
 	case TemporarilyUnavailable:
+		return true
+	case UnauthorizedClient:
 		return true
 	default:
 		return false
@@ -375,8 +324,10 @@ const (
 	ProblemReasonApplicationInactive        ProblemReason = "application_inactive"
 	ProblemReasonApplicationLimitReached    ProblemReason = "application_limit_reached"
 	ProblemReasonApplicationRevisionChanged ProblemReason = "application_revision_changed"
+	ProblemReasonBrowserClientUnsupported   ProblemReason = "browser_client_unsupported"
 	ProblemReasonConsentAlreadyDecided      ProblemReason = "consent_already_decided"
 	ProblemReasonConsentExpired             ProblemReason = "consent_expired"
+	ProblemReasonConsentGrantChanged        ProblemReason = "consent_grant_changed"
 	ProblemReasonContentAdmissionDenied     ProblemReason = "content_admission_denied"
 	ProblemReasonDailyQuotaExceeded         ProblemReason = "daily_quota_exceeded"
 	ProblemReasonIdempotencyConflict        ProblemReason = "idempotency_conflict"
@@ -400,9 +351,13 @@ func (e ProblemReason) Valid() bool {
 		return true
 	case ProblemReasonApplicationRevisionChanged:
 		return true
+	case ProblemReasonBrowserClientUnsupported:
+		return true
 	case ProblemReasonConsentAlreadyDecided:
 		return true
 	case ProblemReasonConsentExpired:
+		return true
+	case ProblemReasonConsentGrantChanged:
 		return true
 	case ProblemReasonContentAdmissionDenied:
 		return true
@@ -566,19 +521,23 @@ type AcknowledgementStatus string
 // AdminApplication defines model for AdminApplication.
 type AdminApplication struct {
 	// ActiveGrants 当前仍处于有效期的用户授权数量。
-	ActiveGrants       int                        `json:"active_grants"`
-	ApprovedScopes     []Scope                    `json:"approved_scopes"`
-	ClientType         AdminApplicationClientType `json:"client_type"`
-	CreatedAt          time.Time                  `json:"created_at"`
-	CredentialRevision int64                      `json:"credential_revision"`
-	Id                 string                     `json:"id"`
-	Name               string                     `json:"name"`
-	Note               string                     `json:"note"`
-	Owner              string                     `json:"owner"`
-	Policy             Policy                     `json:"policy"`
-	Purpose            string                     `json:"purpose"`
-	RedirectUris       []string                   `json:"redirect_uris"`
-	RequestedScopes    []Scope                    `json:"requested_scopes"`
+	ActiveGrants   int     `json:"active_grants"`
+	ApprovedScopes []Scope `json:"approved_scopes"`
+
+	// ClientType public 为只使用 PKCE S256 的原生端，confidential 为另用 HTTP Basic 应用凭据的机密服务端。
+	ClientType         ClientType `json:"client_type"`
+	CreatedAt          time.Time  `json:"created_at"`
+	CredentialRevision int64      `json:"credential_revision"`
+	Id                 string     `json:"id"`
+	Name               string     `json:"name"`
+	Note               string     `json:"note"`
+	Owner              string     `json:"owner"`
+
+	// Policy 当前应用策略。未设置审批策略时，各字段显示为零。
+	Policy          Policy   `json:"policy"`
+	Purpose         string   `json:"purpose"`
+	RedirectUris    []string `json:"redirect_uris"`
+	RequestedScopes []Scope  `json:"requested_scopes"`
 
 	// ReviewedAt 最近一次执行审批或停用操作的时间。
 	ReviewedAt *time.Time `json:"reviewed_at,omitempty"`
@@ -589,9 +548,6 @@ type AdminApplication struct {
 	State      AdminApplicationState `json:"state"`
 	UpdatedAt  time.Time             `json:"updated_at"`
 }
-
-// AdminApplicationClientType defines model for AdminApplication.ClientType.
-type AdminApplicationClientType string
 
 // AdminApplicationState defines model for AdminApplication.State.
 type AdminApplicationState string
@@ -607,15 +563,19 @@ type Application struct {
 	ApprovedScopes []Scope `json:"approved_scopes"`
 
 	// ArchivedAt 开发者主动归档应用的时间；归档满 12 个月后随数据保留清理释放配额。
-	ArchivedAt         *time.Time            `json:"archived_at,omitempty"`
-	ClientType         ApplicationClientType `json:"client_type"`
-	CreatedAt          time.Time             `json:"created_at"`
-	CredentialRevision int64                 `json:"credential_revision"`
-	Id                 string                `json:"id"`
-	Name               string                `json:"name"`
-	Note               string                `json:"note"`
-	Policy             Policy                `json:"policy"`
-	Purpose            string                `json:"purpose"`
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
+
+	// ClientType public 为只使用 PKCE S256 的原生端，confidential 为另用 HTTP Basic 应用凭据的机密服务端。
+	ClientType         ClientType `json:"client_type"`
+	CreatedAt          time.Time  `json:"created_at"`
+	CredentialRevision int64      `json:"credential_revision"`
+	Id                 string     `json:"id"`
+	Name               string     `json:"name"`
+	Note               string     `json:"note"`
+
+	// Policy 当前应用策略。未设置审批策略时，各字段显示为零。
+	Policy  Policy `json:"policy"`
+	Purpose string `json:"purpose"`
 
 	// QuotaUsed 应用在当前 UTC 日已消耗的数据读取配额；查看本人单应用详情时返回。
 	QuotaUsed       *int             `json:"quota_used,omitempty"`
@@ -625,29 +585,36 @@ type Application struct {
 	State           ApplicationState `json:"state"`
 }
 
-// ApplicationClientType defines model for Application.ClientType.
-type ApplicationClientType string
-
 // ApplicationState defines model for Application.State.
 type ApplicationState string
 
 // ApplicationInput defines model for ApplicationInput.
 type ApplicationInput struct {
-	ClientType      ApplicationInputClientType `json:"client_type"`
-	Name            string                     `json:"name"`
-	Purpose         string                     `json:"purpose"`
-	RedirectUris    []string                   `json:"redirect_uris"`
-	RequestedScopes []Scope                    `json:"requested_scopes"`
-	Revision        *int64                     `json:"revision,omitempty"`
+	// ClientType public 为只使用 PKCE S256 的原生端，confidential 为另用 HTTP Basic 应用凭据的机密服务端。
+	ClientType      ClientType `json:"client_type"`
+	Name            string     `json:"name"`
+	Purpose         string     `json:"purpose"`
+	RedirectUris    []string   `json:"redirect_uris"`
+	RequestedScopes []Scope    `json:"requested_scopes"`
+	Revision        *int64     `json:"revision,omitempty"`
 }
-
-// ApplicationInputClientType defines model for ApplicationInput.ClientType.
-type ApplicationInputClientType string
 
 // Applications defines model for Applications.
 type Applications struct {
 	Items []Application `json:"items"`
 	Next  *string       `json:"next,omitempty"`
+}
+
+// ApprovalPolicy defines model for ApprovalPolicy.
+type ApprovalPolicy struct {
+	// DailyQuota 每 UTC 日的数据读取次数上限。
+	DailyQuota int `json:"daily_quota"`
+
+	// GrantSeconds 自用户确认起应用整个授权的有效期，精确到秒。
+	GrantSeconds int `json:"grant_seconds"`
+
+	// TokenSeconds 访问令牌有效期，精确到秒，不得超过授权有效期。
+	TokenSeconds int `json:"token_seconds"`
 }
 
 // AuthorizationResult defines model for AuthorizationResult.
@@ -668,12 +635,15 @@ type CatalogItem struct {
 	TermId       *string `json:"term_id,omitempty"`
 }
 
+// ClientType public 为只使用 PKCE S256 的原生端，confidential 为另用 HTTP Basic 应用凭据的机密服务端。
+type ClientType string
+
 // Consent defines model for Consent.
 type Consent struct {
-	// ActiveGrantExpiresAt 当前有效授权的到期时间；无有效授权时省略。
+	// ActiveGrantExpiresAt 创建请求时的有效授权到期时间。无有效授权时省略。
 	ActiveGrantExpiresAt *time.Time `json:"active_grant_expires_at,omitempty"`
 
-	// ActiveGrantedScopes 当前用户对该应用仍处于有效期的已授权范围；无有效授权时为空数组。
+	// ActiveGrantedScopes 创建授权请求时，当前用户对该应用仍有效的已授权范围。无有效授权时为空数组。
 	ActiveGrantedScopes []Scope `json:"active_granted_scopes"`
 
 	// Application 面向授权同意页展示的应用公开摘要，不暴露开发者管理字段。
@@ -692,21 +662,19 @@ type ConsentQqTiers string
 
 // ConsentApplication 面向授权同意页展示的应用公开摘要，不暴露开发者管理字段。
 type ConsentApplication struct {
-	ClientType   ConsentApplicationClientType `json:"client_type"`
-	GrantSeconds int                          `json:"grant_seconds"`
-	Id           string                       `json:"id"`
-	Name         string                       `json:"name"`
-	Purpose      string                       `json:"purpose"`
+	// ClientType public 为只使用 PKCE S256 的原生端，confidential 为另用 HTTP Basic 应用凭据的机密服务端。
+	ClientType   ClientType `json:"client_type"`
+	GrantSeconds int        `json:"grant_seconds"`
+	Id           string     `json:"id"`
+	Name         string     `json:"name"`
+	Purpose      string     `json:"purpose"`
 }
-
-// ConsentApplicationClientType defines model for ConsentApplication.ClientType.
-type ConsentApplicationClientType string
 
 // ConsentDecision defines model for ConsentDecision.
 type ConsentDecision struct {
 	Decision ConsentDecisionDecision `json:"decision"`
 
-	// Mode 同意时的范围合并方式：merge 保留当前仍有效且获批的既有范围并与本次勾选范围求并集；replace 仅保留本次勾选范围并对移除范围生成停止使用通知。
+	// Mode merge 将页面展示的有效既有范围与本次勾选范围合并。replace 仅保留本次勾选的已展示范围，并对移除范围生成停止使用通知。两种方式都从确认时起按应用授权时长计算整个最终范围的到期时间。
 	Mode   *ConsentDecisionMode `json:"mode,omitempty"`
 	Scopes []Scope              `json:"scopes"`
 }
@@ -714,7 +682,7 @@ type ConsentDecision struct {
 // ConsentDecisionDecision defines model for ConsentDecision.Decision.
 type ConsentDecisionDecision string
 
-// ConsentDecisionMode 同意时的范围合并方式：merge 保留当前仍有效且获批的既有范围并与本次勾选范围求并集；replace 仅保留本次勾选范围并对移除范围生成停止使用通知。
+// ConsentDecisionMode merge 将页面展示的有效既有范围与本次勾选范围合并。replace 仅保留本次勾选的已展示范围，并对移除范围生成停止使用通知。两种方式都从确认时起按应用授权时长计算整个最终范围的到期时间。
 type ConsentDecisionMode string
 
 // ConsentInput defines model for ConsentInput.
@@ -745,7 +713,7 @@ type Data struct {
 	Profile       *Profile       `json:"profile,omitempty"`
 	PublicReviews *[]ReviewItem  `json:"public_reviews,omitempty"`
 
-	// QqBinding For qq_binding_status, number is always omitted. For qq_binding_details, number is present only when bound. Missing or faulty trusted sources return 503.
+	// QqBinding bound reflects the QQ Connect and QQ number links. For qq_binding_status, number is omitted. For qq_binding_details, number is returned only if bound and verified by the OneBot code. Missing or faulty trusted sources return 503.
 	QqBinding *QQBinding      `json:"qq_binding,omitempty"`
 	Schedule  *[]ScheduleItem `json:"schedule,omitempty"`
 	Schools   *[]School       `json:"schools,omitempty"`
@@ -790,7 +758,9 @@ type Grants struct {
 
 // Notice defines model for Notice.
 type Notice struct {
-	AcknowledgedAt  *time.Time             `json:"acknowledged_at,omitempty"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
+
+	// Acknowledgement received 表示开发者已收到，仍待提交结果。retention_exception 已声明依法保留，之后可以回报 deleted。
 	Acknowledgement *NoticeAcknowledgement `json:"acknowledgement,omitempty"`
 	AppId           string                 `json:"app_id"`
 	CreatedAt       time.Time              `json:"created_at"`
@@ -803,7 +773,7 @@ type Notice struct {
 	Subject         string                 `json:"subject"`
 }
 
-// NoticeAcknowledgement defines model for Notice.Acknowledgement.
+// NoticeAcknowledgement received 表示开发者已收到，仍待提交结果。retention_exception 已声明依法保留，之后可以回报 deleted。
 type NoticeAcknowledgement string
 
 // NoticeReason defines model for Notice.Reason.
@@ -842,7 +812,7 @@ type OverdueNoticeApplications struct {
 	Next  *string                    `json:"next,omitempty"`
 }
 
-// Policy defines model for Policy.
+// Policy 当前应用策略。未设置审批策略时，各字段显示为零。
 type Policy struct {
 	DailyQuota   int `json:"daily_quota"`
 	GrantSeconds int `json:"grant_seconds"`
@@ -869,18 +839,18 @@ type Profile struct {
 	Nickname string `json:"nickname"`
 }
 
-// QQBinding For qq_binding_status, number is always omitted. For qq_binding_details, number is present only when bound. Missing or faulty trusted sources return 503.
+// QQBinding bound reflects the QQ Connect and QQ number links. For qq_binding_status, number is omitted. For qq_binding_details, number is returned only if bound and verified by the OneBot code. Missing or faulty trusted sources return 503.
 type QQBinding struct {
 	Bound  bool    `json:"bound"`
 	Number *string `json:"number,omitempty"`
 }
 
-// ReviewInput defines model for ReviewInput.
+// ReviewInput 批准时必须提交策略和至少一个申请范围。要求修改或停用时填写空范围并省略策略。
 type ReviewInput struct {
 	ApprovedScopes []Scope             `json:"approved_scopes"`
 	Decision       ReviewInputDecision `json:"decision"`
 	Note           string              `json:"note"`
-	Policy         Policy              `json:"policy"`
+	Policy         *ApprovalPolicy     `json:"policy,omitempty"`
 	Revision       int64               `json:"revision"`
 }
 
@@ -1290,13 +1260,13 @@ type ClientInterface interface {
 	// ReviewApplicationWithBody performs a POST /api/v1/open-platform/admin/apps/{id}/review (the `ReviewApplication` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 审批范围必须是申请范围子集。每次管理变更使旧授权失效，通知分页处理。.
+	// 批准时提交申请范围的非空子集和批准策略。要求修改或停用时提交空范围并省略策略。每次管理变更使旧授权失效，通知分页处理。.
 	ReviewApplicationWithBody(ctx context.Context, id ResourceIdPath, params *ReviewApplicationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReviewApplication performs a POST /api/v1/open-platform/admin/apps/{id}/review (the `ReviewApplication` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// 审批范围必须是申请范围子集。每次管理变更使旧授权失效，通知分页处理。.
+	// 批准时提交申请范围的非空子集和批准策略。要求修改或停用时提交空范围并省略策略。每次管理变更使旧授权失效，通知分页处理。.
 	ReviewApplication(ctx context.Context, id ResourceIdPath, params *ReviewApplicationParams, body ReviewApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListOverdueNoticeApplications performs a GET /api/v1/open-platform/admin/notices/overdue (the `ListOverdueNoticeApplications` operationId) request.
@@ -1366,45 +1336,47 @@ type ClientInterface interface {
 	// ResubmitApplicationWithBody performs a POST /api/v1/open-platform/apps/{id}/submit (the `ResubmitApplication` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 仅非 active 状态可重新提交，新的内容重新审批。.
+	// 仅待审（pending）或需要修改（changes_requested）的应用可重新提交，修改后重新审批。管理员停用和开发者主动归档的应用无法重新提交。.
 	ResubmitApplicationWithBody(ctx context.Context, id ResourceIdPath, params *ResubmitApplicationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ResubmitApplication performs a POST /api/v1/open-platform/apps/{id}/submit (the `ResubmitApplication` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// 仅非 active 状态可重新提交，新的内容重新审批。.
+	// 仅待审（pending）或需要修改（changes_requested）的应用可重新提交，修改后重新审批。管理员停用和开发者主动归档的应用无法重新提交。.
 	ResubmitApplication(ctx context.Context, id ResourceIdPath, params *ResubmitApplicationParams, body ResubmitApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PrepareConsentWithBody performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 	PrepareConsentWithBody(ctx context.Context, params *PrepareConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PrepareConsent performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 	PrepareConsent(ctx context.Context, params *PrepareConsentParams, body PrepareConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetConsent performs a GET /api/v1/open-platform/consents/{id} (the `GetConsent` operationId) request.
+	//
+	// 返回创建授权请求时保存的同意信息，包括当时已有的有效范围和到期时间。.
 	GetConsent(ctx context.Context, id ResourceIdPath, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DecideConsentWithBody performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+	// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 	DecideConsentWithBody(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DecideConsent performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+	// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 	DecideConsent(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, body DecideConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReadAuthorizedData performs a GET /api/v1/open-platform/data/{scope} (the `ReadAuthorizedData` operationId) request.
 	//
-	// 仅按令牌所属用户读取单一获准范围，不接受目标账号。每次读取前后检查当前应用、授权、期限与账号状态；目录和公开评价仍由提供方检查当前内容准入。按 UTC 日计应用配额并通过响应头返回余量，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
+	// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态，目录和公开评价还检查当前内容准入。按 UTC 日计配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
 	ReadAuthorizedData(ctx context.Context, scope ScopePath, params *ReadAuthorizedDataParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListOwnGrants performs a GET /api/v1/open-platform/grants (the `ListOwnGrants` operationId) request.
@@ -1427,13 +1399,13 @@ type ClientInterface interface {
 	// ExchangeCodeWithBody performs a POST /api/v1/open-platform/token (the `ExchangeCode` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 单次授权码有效期 60 秒。confidential 应用必须使用 HTTP Basic 凭据；public 应用仅使用 client_id 和 PKCE S256，不携带服务端凭据。不发行刷新令牌，交换结果不明时重新发起授权。.
+	// 授权码单次使用，有效 60 秒。机密服务端（confidential）使用 HTTP Basic 凭据和 PKCE S256；原生公有端（public）仅使用 client_id 和 PKCE S256。请求携带 Origin 时返回 403，交换结果不明时重新发起授权。.
 	ExchangeCodeWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ExchangeCodeWithFormdataBody performs a POST /api/v1/open-platform/token (the `ExchangeCode` operationId) request.
 	// Takes a body of the `application/x-www-form-urlencoded` content type.
 	//
-	// 单次授权码有效期 60 秒。confidential 应用必须使用 HTTP Basic 凭据；public 应用仅使用 client_id 和 PKCE S256，不携带服务端凭据。不发行刷新令牌，交换结果不明时重新发起授权。.
+	// 授权码单次使用，有效 60 秒。机密服务端（confidential）使用 HTTP Basic 凭据和 PKCE S256；原生公有端（public）仅使用 client_id 和 PKCE S256。请求携带 Origin 时返回 403，交换结果不明时重新发起授权。.
 	ExchangeCodeWithFormdataBody(ctx context.Context, body ExchangeCodeFormdataRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
@@ -1470,7 +1442,7 @@ func (c *Client) GetAdminApplication(ctx context.Context, id string, reqEditors 
 // ReviewApplicationWithBody performs a POST /api/v1/open-platform/admin/apps/{id}/review (the `ReviewApplication` operationId) request,
 // with any type of body and a specified content type.
 //
-// 审批范围必须是申请范围子集。每次管理变更使旧授权失效，通知分页处理。.
+// 批准时提交申请范围的非空子集和批准策略。要求修改或停用时提交空范围并省略策略。每次管理变更使旧授权失效，通知分页处理。.
 func (c *Client) ReviewApplicationWithBody(ctx context.Context, id ResourceIdPath, params *ReviewApplicationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReviewApplicationRequestWithBody(c.Server, id, params, contentType, body)
 	if err != nil {
@@ -1486,7 +1458,7 @@ func (c *Client) ReviewApplicationWithBody(ctx context.Context, id ResourceIdPat
 // ReviewApplication performs a POST /api/v1/open-platform/admin/apps/{id}/review (the `ReviewApplication` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// 审批范围必须是申请范围子集。每次管理变更使旧授权失效，通知分页处理。.
+// 批准时提交申请范围的非空子集和批准策略。要求修改或停用时提交空范围并省略策略。每次管理变更使旧授权失效，通知分页处理。.
 func (c *Client) ReviewApplication(ctx context.Context, id ResourceIdPath, params *ReviewApplicationParams, body ReviewApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReviewApplicationRequest(c.Server, id, params, body)
 	if err != nil {
@@ -1686,7 +1658,7 @@ func (c *Client) AcknowledgeNotice(ctx context.Context, id ResourceIdPath, notic
 // ResubmitApplicationWithBody performs a POST /api/v1/open-platform/apps/{id}/submit (the `ResubmitApplication` operationId) request,
 // with any type of body and a specified content type.
 //
-// 仅非 active 状态可重新提交，新的内容重新审批。.
+// 仅待审（pending）或需要修改（changes_requested）的应用可重新提交，修改后重新审批。管理员停用和开发者主动归档的应用无法重新提交。.
 func (c *Client) ResubmitApplicationWithBody(ctx context.Context, id ResourceIdPath, params *ResubmitApplicationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewResubmitApplicationRequestWithBody(c.Server, id, params, contentType, body)
 	if err != nil {
@@ -1702,7 +1674,7 @@ func (c *Client) ResubmitApplicationWithBody(ctx context.Context, id ResourceIdP
 // ResubmitApplication performs a POST /api/v1/open-platform/apps/{id}/submit (the `ResubmitApplication` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// 仅非 active 状态可重新提交，新的内容重新审批。.
+// 仅待审（pending）或需要修改（changes_requested）的应用可重新提交，修改后重新审批。管理员停用和开发者主动归档的应用无法重新提交。.
 func (c *Client) ResubmitApplication(ctx context.Context, id ResourceIdPath, params *ResubmitApplicationParams, body ResubmitApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewResubmitApplicationRequest(c.Server, id, params, body)
 	if err != nil {
@@ -1718,7 +1690,7 @@ func (c *Client) ResubmitApplication(ctx context.Context, id ResourceIdPath, par
 // PrepareConsentWithBody performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request,
 // with any type of body and a specified content type.
 //
-// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 func (c *Client) PrepareConsentWithBody(ctx context.Context, params *PrepareConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPrepareConsentRequestWithBody(c.Server, params, contentType, body)
 	if err != nil {
@@ -1734,7 +1706,7 @@ func (c *Client) PrepareConsentWithBody(ctx context.Context, params *PrepareCons
 // PrepareConsent performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 func (c *Client) PrepareConsent(ctx context.Context, params *PrepareConsentParams, body PrepareConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPrepareConsentRequest(c.Server, params, body)
 	if err != nil {
@@ -1748,6 +1720,8 @@ func (c *Client) PrepareConsent(ctx context.Context, params *PrepareConsentParam
 }
 
 // GetConsent performs a GET /api/v1/open-platform/consents/{id} (the `GetConsent` operationId) request.
+//
+// 返回创建授权请求时保存的同意信息，包括当时已有的有效范围和到期时间。.
 func (c *Client) GetConsent(ctx context.Context, id ResourceIdPath, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetConsentRequest(c.Server, id)
 	if err != nil {
@@ -1763,7 +1737,7 @@ func (c *Client) GetConsent(ctx context.Context, id ResourceIdPath, reqEditors .
 // DecideConsentWithBody performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request,
 // with any type of body and a specified content type.
 //
-// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 func (c *Client) DecideConsentWithBody(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDecideConsentRequestWithBody(c.Server, id, params, contentType, body)
 	if err != nil {
@@ -1779,7 +1753,7 @@ func (c *Client) DecideConsentWithBody(ctx context.Context, id ResourceIdPath, p
 // DecideConsent performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 func (c *Client) DecideConsent(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, body DecideConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDecideConsentRequest(c.Server, id, params, body)
 	if err != nil {
@@ -1794,7 +1768,7 @@ func (c *Client) DecideConsent(ctx context.Context, id ResourceIdPath, params *D
 
 // ReadAuthorizedData performs a GET /api/v1/open-platform/data/{scope} (the `ReadAuthorizedData` operationId) request.
 //
-// 仅按令牌所属用户读取单一获准范围，不接受目标账号。每次读取前后检查当前应用、授权、期限与账号状态；目录和公开评价仍由提供方检查当前内容准入。按 UTC 日计应用配额并通过响应头返回余量，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
+// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态，目录和公开评价还检查当前内容准入。按 UTC 日计配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
 func (c *Client) ReadAuthorizedData(ctx context.Context, scope ScopePath, params *ReadAuthorizedDataParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReadAuthorizedDataRequest(c.Server, scope, params)
 	if err != nil {
@@ -1857,7 +1831,7 @@ func (c *Client) RevokeScopes(ctx context.Context, id ResourceIdPath, params *Re
 // ExchangeCodeWithBody performs a POST /api/v1/open-platform/token (the `ExchangeCode` operationId) request,
 // with any type of body and a specified content type.
 //
-// 单次授权码有效期 60 秒。confidential 应用必须使用 HTTP Basic 凭据；public 应用仅使用 client_id 和 PKCE S256，不携带服务端凭据。不发行刷新令牌，交换结果不明时重新发起授权。.
+// 授权码单次使用，有效 60 秒。机密服务端（confidential）使用 HTTP Basic 凭据和 PKCE S256；原生公有端（public）仅使用 client_id 和 PKCE S256。请求携带 Origin 时返回 403，交换结果不明时重新发起授权。.
 func (c *Client) ExchangeCodeWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewExchangeCodeRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -1873,7 +1847,7 @@ func (c *Client) ExchangeCodeWithBody(ctx context.Context, contentType string, b
 // ExchangeCodeWithFormdataBody performs a POST /api/v1/open-platform/token (the `ExchangeCode` operationId) request.
 // Takes a body of the `application/x-www-form-urlencoded` content type.
 //
-// 单次授权码有效期 60 秒。confidential 应用必须使用 HTTP Basic 凭据；public 应用仅使用 client_id 和 PKCE S256，不携带服务端凭据。不发行刷新令牌，交换结果不明时重新发起授权。.
+// 授权码单次使用，有效 60 秒。机密服务端（confidential）使用 HTTP Basic 凭据和 PKCE S256；原生公有端（public）仅使用 client_id 和 PKCE S256。请求携带 Origin 时返回 403，交换结果不明时重新发起授权。.
 func (c *Client) ExchangeCodeWithFormdataBody(ctx context.Context, body ExchangeCodeFormdataRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewExchangeCodeRequestWithFormdataBody(c.Server, body)
 	if err != nil {
@@ -3152,7 +3126,7 @@ type ClientWithResponsesInterface interface {
 	// ReviewApplicationWithBodyWithResponse performs a POST /api/v1/open-platform/admin/apps/{id}/review (the `ReviewApplication` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 审批范围必须是申请范围子集。每次管理变更使旧授权失效，通知分页处理。.
+	// 批准时提交申请范围的非空子集和批准策略。要求修改或停用时提交空范围并省略策略。每次管理变更使旧授权失效，通知分页处理。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ReviewApplicationWithBodyWithResponse(ctx context.Context, id ResourceIdPath, params *ReviewApplicationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReviewApplicationResponse, error)
@@ -3160,7 +3134,7 @@ type ClientWithResponsesInterface interface {
 	// ReviewApplicationWithResponse performs a POST /api/v1/open-platform/admin/apps/{id}/review (the `ReviewApplication` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// 审批范围必须是申请范围子集。每次管理变更使旧授权失效，通知分页处理。.
+	// 批准时提交申请范围的非空子集和批准策略。要求修改或停用时提交空范围并省略策略。每次管理变更使旧授权失效，通知分页处理。.
 	ReviewApplicationWithResponse(ctx context.Context, id ResourceIdPath, params *ReviewApplicationParams, body ReviewApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*ReviewApplicationResponse, error)
 
 	// ListOverdueNoticeApplicationsWithResponse performs a GET /api/v1/open-platform/admin/notices/overdue (the `ListOverdueNoticeApplications` operationId) request.
@@ -3246,7 +3220,7 @@ type ClientWithResponsesInterface interface {
 	// ResubmitApplicationWithBodyWithResponse performs a POST /api/v1/open-platform/apps/{id}/submit (the `ResubmitApplication` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 仅非 active 状态可重新提交，新的内容重新审批。.
+	// 仅待审（pending）或需要修改（changes_requested）的应用可重新提交，修改后重新审批。管理员停用和开发者主动归档的应用无法重新提交。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ResubmitApplicationWithBodyWithResponse(ctx context.Context, id ResourceIdPath, params *ResubmitApplicationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResubmitApplicationResponse, error)
@@ -3254,13 +3228,13 @@ type ClientWithResponsesInterface interface {
 	// ResubmitApplicationWithResponse performs a POST /api/v1/open-platform/apps/{id}/submit (the `ResubmitApplication` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// 仅非 active 状态可重新提交，新的内容重新审批。.
+	// 仅待审（pending）或需要修改（changes_requested）的应用可重新提交，修改后重新审批。管理员停用和开发者主动归档的应用无法重新提交。.
 	ResubmitApplicationWithResponse(ctx context.Context, id ResourceIdPath, params *ResubmitApplicationParams, body ResubmitApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*ResubmitApplicationResponse, error)
 
 	// PrepareConsentWithBodyWithResponse performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	PrepareConsentWithBodyWithResponse(ctx context.Context, params *PrepareConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PrepareConsentResponse, error)
@@ -3268,10 +3242,12 @@ type ClientWithResponsesInterface interface {
 	// PrepareConsentWithResponse performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+	// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 	PrepareConsentWithResponse(ctx context.Context, params *PrepareConsentParams, body PrepareConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*PrepareConsentResponse, error)
 
 	// GetConsentWithResponse performs a GET /api/v1/open-platform/consents/{id} (the `GetConsent` operationId) request.
+	//
+	// 返回创建授权请求时保存的同意信息，包括当时已有的有效范围和到期时间。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetConsentWithResponse(ctx context.Context, id ResourceIdPath, reqEditors ...RequestEditorFn) (*GetConsentResponse, error)
@@ -3279,7 +3255,7 @@ type ClientWithResponsesInterface interface {
 	// DecideConsentWithBodyWithResponse performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+	// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	DecideConsentWithBodyWithResponse(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecideConsentResponse, error)
@@ -3287,12 +3263,12 @@ type ClientWithResponsesInterface interface {
 	// DecideConsentWithResponse performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+	// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 	DecideConsentWithResponse(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, body DecideConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*DecideConsentResponse, error)
 
 	// ReadAuthorizedDataWithResponse performs a GET /api/v1/open-platform/data/{scope} (the `ReadAuthorizedData` operationId) request.
 	//
-	// 仅按令牌所属用户读取单一获准范围，不接受目标账号。每次读取前后检查当前应用、授权、期限与账号状态；目录和公开评价仍由提供方检查当前内容准入。按 UTC 日计应用配额并通过响应头返回余量，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
+	// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态，目录和公开评价还检查当前内容准入。按 UTC 日计配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ReadAuthorizedDataWithResponse(ctx context.Context, scope ScopePath, params *ReadAuthorizedDataParams, reqEditors ...RequestEditorFn) (*ReadAuthorizedDataResponse, error)
@@ -3321,7 +3297,7 @@ type ClientWithResponsesInterface interface {
 	// ExchangeCodeWithBodyWithResponse performs a POST /api/v1/open-platform/token (the `ExchangeCode` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// 单次授权码有效期 60 秒。confidential 应用必须使用 HTTP Basic 凭据；public 应用仅使用 client_id 和 PKCE S256，不携带服务端凭据。不发行刷新令牌，交换结果不明时重新发起授权。.
+	// 授权码单次使用，有效 60 秒。机密服务端（confidential）使用 HTTP Basic 凭据和 PKCE S256；原生公有端（public）仅使用 client_id 和 PKCE S256。请求携带 Origin 时返回 403，交换结果不明时重新发起授权。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ExchangeCodeWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExchangeCodeResponse, error)
@@ -3329,7 +3305,7 @@ type ClientWithResponsesInterface interface {
 	// ExchangeCodeWithFormdataBodyWithResponse performs a POST /api/v1/open-platform/token (the `ExchangeCode` operationId) request.
 	// Takes a body of the `application/x-www-form-urlencoded` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// 单次授权码有效期 60 秒。confidential 应用必须使用 HTTP Basic 凭据；public 应用仅使用 client_id 和 PKCE S256，不携带服务端凭据。不发行刷新令牌，交换结果不明时重新发起授权。.
+	// 授权码单次使用，有效 60 秒。机密服务端（confidential）使用 HTTP Basic 凭据和 PKCE S256；原生公有端（public）仅使用 client_id 和 PKCE S256。请求携带 Origin 时返回 403，交换结果不明时重新发起授权。.
 	ExchangeCodeWithFormdataBodyWithResponse(ctx context.Context, body ExchangeCodeFormdataRequestBody, reqEditors ...RequestEditorFn) (*ExchangeCodeResponse, error)
 }
 
@@ -5185,7 +5161,7 @@ func (c *ClientWithResponses) GetAdminApplicationWithResponse(ctx context.Contex
 // ReviewApplicationWithBodyWithResponse performs a POST /api/v1/open-platform/admin/apps/{id}/review (the `ReviewApplication` operationId) request,
 // with any type of body and a specified content type.
 //
-// 审批范围必须是申请范围子集。每次管理变更使旧授权失效，通知分页处理。.
+// 批准时提交申请范围的非空子集和批准策略。要求修改或停用时提交空范围并省略策略。每次管理变更使旧授权失效，通知分页处理。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ReviewApplicationWithBodyWithResponse(ctx context.Context, id ResourceIdPath, params *ReviewApplicationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReviewApplicationResponse, error) {
@@ -5199,7 +5175,7 @@ func (c *ClientWithResponses) ReviewApplicationWithBodyWithResponse(ctx context.
 // ReviewApplicationWithResponse performs a POST /api/v1/open-platform/admin/apps/{id}/review (the `ReviewApplication` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// 审批范围必须是申请范围子集。每次管理变更使旧授权失效，通知分页处理。.
+// 批准时提交申请范围的非空子集和批准策略。要求修改或停用时提交空范围并省略策略。每次管理变更使旧授权失效，通知分页处理。.
 func (c *ClientWithResponses) ReviewApplicationWithResponse(ctx context.Context, id ResourceIdPath, params *ReviewApplicationParams, body ReviewApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*ReviewApplicationResponse, error) {
 	rsp, err := c.ReviewApplication(ctx, id, params, body, reqEditors...)
 	if err != nil {
@@ -5363,7 +5339,7 @@ func (c *ClientWithResponses) AcknowledgeNoticeWithResponse(ctx context.Context,
 // ResubmitApplicationWithBodyWithResponse performs a POST /api/v1/open-platform/apps/{id}/submit (the `ResubmitApplication` operationId) request,
 // with any type of body and a specified content type.
 //
-// 仅非 active 状态可重新提交，新的内容重新审批。.
+// 仅待审（pending）或需要修改（changes_requested）的应用可重新提交，修改后重新审批。管理员停用和开发者主动归档的应用无法重新提交。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ResubmitApplicationWithBodyWithResponse(ctx context.Context, id ResourceIdPath, params *ResubmitApplicationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ResubmitApplicationResponse, error) {
@@ -5377,7 +5353,7 @@ func (c *ClientWithResponses) ResubmitApplicationWithBodyWithResponse(ctx contex
 // ResubmitApplicationWithResponse performs a POST /api/v1/open-platform/apps/{id}/submit (the `ResubmitApplication` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// 仅非 active 状态可重新提交，新的内容重新审批。.
+// 仅待审（pending）或需要修改（changes_requested）的应用可重新提交，修改后重新审批。管理员停用和开发者主动归档的应用无法重新提交。.
 func (c *ClientWithResponses) ResubmitApplicationWithResponse(ctx context.Context, id ResourceIdPath, params *ResubmitApplicationParams, body ResubmitApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*ResubmitApplicationResponse, error) {
 	rsp, err := c.ResubmitApplication(ctx, id, params, body, reqEditors...)
 	if err != nil {
@@ -5389,7 +5365,7 @@ func (c *ClientWithResponses) ResubmitApplicationWithResponse(ctx context.Contex
 // PrepareConsentWithBodyWithResponse performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request,
 // with any type of body and a specified content type.
 //
-// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) PrepareConsentWithBodyWithResponse(ctx context.Context, params *PrepareConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PrepareConsentResponse, error) {
@@ -5403,7 +5379,7 @@ func (c *ClientWithResponses) PrepareConsentWithBodyWithResponse(ctx context.Con
 // PrepareConsentWithResponse performs a POST /api/v1/open-platform/consents (the `PrepareConsent` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围及 PKCE S256。.
+// 登录用户创建 5 分钟有效的授权请求。服务端绑定本人、应用修订、精确回调、state、范围、PKCE S256，以及授权请求创建时现有有效的范围和到期时间。.
 func (c *ClientWithResponses) PrepareConsentWithResponse(ctx context.Context, params *PrepareConsentParams, body PrepareConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*PrepareConsentResponse, error) {
 	rsp, err := c.PrepareConsent(ctx, params, body, reqEditors...)
 	if err != nil {
@@ -5413,6 +5389,8 @@ func (c *ClientWithResponses) PrepareConsentWithResponse(ctx context.Context, pa
 }
 
 // GetConsentWithResponse performs a GET /api/v1/open-platform/consents/{id} (the `GetConsent` operationId) request.
+//
+// 返回创建授权请求时保存的同意信息，包括当时已有的有效范围和到期时间。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetConsentWithResponse(ctx context.Context, id ResourceIdPath, reqEditors ...RequestEditorFn) (*GetConsentResponse, error) {
@@ -5426,7 +5404,7 @@ func (c *ClientWithResponses) GetConsentWithResponse(ctx context.Context, id Res
 // DecideConsentWithBodyWithResponse performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request,
 // with any type of body and a specified content type.
 //
-// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) DecideConsentWithBodyWithResponse(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DecideConsentResponse, error) {
@@ -5440,7 +5418,7 @@ func (c *ClientWithResponses) DecideConsentWithBodyWithResponse(ctx context.Cont
 // DecideConsentWithResponse performs a POST /api/v1/open-platform/consents/{id}/decision (the `DecideConsent` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// 显式逐项同意请求范围的子集，或拒绝。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
+// 同意或拒绝请求。确认时现有有效范围或到期时间已变化，返回 consent_grant_changed 并要求重新创建请求。返回包含 code 或 access_denied 及 state/iss 的回调 URL，客户端必须校验。重试不产生第二份授权。.
 func (c *ClientWithResponses) DecideConsentWithResponse(ctx context.Context, id ResourceIdPath, params *DecideConsentParams, body DecideConsentJSONRequestBody, reqEditors ...RequestEditorFn) (*DecideConsentResponse, error) {
 	rsp, err := c.DecideConsent(ctx, id, params, body, reqEditors...)
 	if err != nil {
@@ -5451,7 +5429,7 @@ func (c *ClientWithResponses) DecideConsentWithResponse(ctx context.Context, id 
 
 // ReadAuthorizedDataWithResponse performs a GET /api/v1/open-platform/data/{scope} (the `ReadAuthorizedData` operationId) request.
 //
-// 仅按令牌所属用户读取单一获准范围，不接受目标账号。每次读取前后检查当前应用、授权、期限与账号状态；目录和公开评价仍由提供方检查当前内容准入。按 UTC 日计应用配额并通过响应头返回余量，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
+// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态，目录和公开评价还检查当前内容准入。按 UTC 日计配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ReadAuthorizedDataWithResponse(ctx context.Context, scope ScopePath, params *ReadAuthorizedDataParams, reqEditors ...RequestEditorFn) (*ReadAuthorizedDataResponse, error) {
@@ -5504,7 +5482,7 @@ func (c *ClientWithResponses) RevokeScopesWithResponse(ctx context.Context, id R
 // ExchangeCodeWithBodyWithResponse performs a POST /api/v1/open-platform/token (the `ExchangeCode` operationId) request,
 // with any type of body and a specified content type.
 //
-// 单次授权码有效期 60 秒。confidential 应用必须使用 HTTP Basic 凭据；public 应用仅使用 client_id 和 PKCE S256，不携带服务端凭据。不发行刷新令牌，交换结果不明时重新发起授权。.
+// 授权码单次使用，有效 60 秒。机密服务端（confidential）使用 HTTP Basic 凭据和 PKCE S256；原生公有端（public）仅使用 client_id 和 PKCE S256。请求携带 Origin 时返回 403，交换结果不明时重新发起授权。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ExchangeCodeWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExchangeCodeResponse, error) {
@@ -5518,7 +5496,7 @@ func (c *ClientWithResponses) ExchangeCodeWithBodyWithResponse(ctx context.Conte
 // ExchangeCodeWithFormdataBodyWithResponse performs a POST /api/v1/open-platform/token (the `ExchangeCode` operationId) request.
 // Takes a body of the `application/x-www-form-urlencoded` content type, and returns a wrapper object for the known response body format(s).
 //
-// 单次授权码有效期 60 秒。confidential 应用必须使用 HTTP Basic 凭据；public 应用仅使用 client_id 和 PKCE S256，不携带服务端凭据。不发行刷新令牌，交换结果不明时重新发起授权。.
+// 授权码单次使用，有效 60 秒。机密服务端（confidential）使用 HTTP Basic 凭据和 PKCE S256；原生公有端（public）仅使用 client_id 和 PKCE S256。请求携带 Origin 时返回 403，交换结果不明时重新发起授权。.
 func (c *ClientWithResponses) ExchangeCodeWithFormdataBodyWithResponse(ctx context.Context, body ExchangeCodeFormdataRequestBody, reqEditors ...RequestEditorFn) (*ExchangeCodeResponse, error) {
 	rsp, err := c.ExchangeCodeWithFormdataBody(ctx, body, reqEditors...)
 	if err != nil {

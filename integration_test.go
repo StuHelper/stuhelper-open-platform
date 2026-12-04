@@ -158,7 +158,7 @@ func apply(t *testing.T, s *op.Service, owner op.Principal, key string, scopes [
 }
 func approve(t *testing.T, s *op.Service, a op.Application, scopes []string, quota int) op.Application {
 	t.Helper()
-	v, e := s.Review(ctx, admin, a.ID, "approve:"+a.ID+fmt.Sprint(a.Revision), op.ReviewInput{Revision: a.Revision, Decision: "approve", ApprovedScopes: scopes, Policy: op.Policy{GrantSeconds: 600, TokenSeconds: 600, DailyQuota: quota}, Note: "Reviewed synthetic purpose"})
+	v, e := s.Review(ctx, admin, a.ID, "approve:"+a.ID+fmt.Sprint(a.Revision), op.ReviewInput{Revision: a.Revision, Decision: "approve", ApprovedScopes: scopes, Policy: &op.Policy{GrantSeconds: 600, TokenSeconds: 600, DailyQuota: quota}, Note: "Reviewed synthetic purpose"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -320,7 +320,7 @@ func TestRevocationExpiryQuotaAndClosureFence(t *testing.T) {
 	if _, e := s.Read(ctx, token.AccessToken, "profile", op.Query{}); !errors.Is(e, op.ErrQuota) {
 		t.Fatal(e)
 	}
-	gs, e := s.Grants(ctx, alice, "", 50)
+	gs, e := s.ListGrants(ctx, alice, "", "", 50)
 	if e != nil || len(gs.Items) != 1 {
 		t.Fatal(gs, e)
 	}
@@ -356,7 +356,7 @@ func TestRevocationExpiryQuotaAndClosureFence(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, e := s.Read(ctx, token.AccessToken, "profile", op.Query{}); done <- e }()
 	<-x.source.entered
-	gs, e = s.Grants(ctx, alice, "", 50)
+	gs, e = s.ListGrants(ctx, alice, "", "", 50)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -392,7 +392,7 @@ func TestRevocationExpiryQuotaAndClosureFence(t *testing.T) {
 	if e != nil || latest.State != "suspended" {
 		t.Fatal(latest, e)
 	}
-	if _, e = s.Review(ctx, admin, a.ID, "cannot-reenable", op.ReviewInput{Revision: latest.Revision, Decision: "approve", ApprovedScopes: []string{"profile"}, Policy: a.Policy}); !errors.Is(e, op.ErrForbidden) {
+	if _, e = s.Review(ctx, admin, a.ID, "cannot-reenable", op.ReviewInput{Revision: latest.Revision, Decision: "approve", ApprovedScopes: []string{"profile"}, Policy: &a.Policy}); !errors.Is(e, op.ErrForbidden) {
 		t.Fatal(e)
 	}
 	if _, e = s.Work(ctx, 1); e != nil {

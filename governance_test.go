@@ -75,7 +75,7 @@ func TestQuotaHeadersPendingAckOverdueInspectionAndArchiveRetention(t *testing.T
 	}
 
 	// 2. pending_ack=true filtering and admin overdue notice inspection.
-	gs, e := s.Grants(ctx, alice, "", 10)
+	gs, e := s.ListGrants(ctx, alice, "", "", 10)
 	if e != nil || len(gs.Items) != 1 {
 		t.Fatal(gs, e)
 	}
@@ -97,7 +97,7 @@ func TestQuotaHeadersPendingAckOverdueInspectionAndArchiveRetention(t *testing.T
 	app2 := approve(t, s, apply(t, s, dev, "gov-app-2", []string{"profile"}, "public"), []string{"profile"}, 10)
 	x.clock.Add(-60)
 	_ = tokenFor(t, s, bob, app2, "gov-bob", []string{"profile"})
-	bobGs, e := s.Grants(ctx, bob, "", 10)
+	bobGs, e := s.ListGrants(ctx, bob, "", "", 10)
 	if e != nil || len(bobGs.Items) != 1 {
 		t.Fatal(bobGs, e)
 	}
@@ -186,7 +186,7 @@ func TestQuotaHeadersPendingAckOverdueInspectionAndArchiveRetention(t *testing.T
 	if _, e = s.Apply(ctx, archDev, firstApp.ID, "resubmit-archived", op.ApplicationInput{Name: "Resubmit", Purpose: "test", RedirectURIs: []string{"https://client.example/cb"}, RequestedScopes: []string{"profile"}, ClientType: "public", Revision: archived.Revision}); !errors.Is(e, op.ErrConflict) {
 		t.Fatalf("expected resubmit of archived app to fail with ErrConflict, got %v", e)
 	}
-	if _, e = s.Review(ctx, admin, firstApp.ID, "approve-archived", op.ReviewInput{Revision: archived.Revision, Decision: "approve", ApprovedScopes: []string{"profile"}, Policy: firstApp.Policy, Note: "no"}); !errors.Is(e, op.ErrConflict) {
+	if _, e = s.Review(ctx, admin, firstApp.ID, "approve-archived", op.ReviewInput{Revision: archived.Revision, Decision: "approve", ApprovedScopes: []string{"profile"}, Policy: &firstApp.Policy, Note: "no"}); !errors.Is(e, op.ErrConflict) {
 		t.Fatalf("expected review of archived app to fail with ErrConflict, got %v", e)
 	}
 

@@ -77,7 +77,7 @@ func TestProblemReasonSubcodesAndQuotaRetryAfterHeader(t *testing.T) {
 	// 2. idempotency_conflict & revision_mismatch & state_conflict on app/credential/review
 	expectProblem(http.MethodPost, "/apps", "Bearer dev", "app-reasons", `{"name":"Different","purpose":"different","redirect_uris":["https://client.example/callback"],"requested_scopes":["profile"],"client_type":"public"}`, http.StatusConflict, "conflict", "idempotency_conflict")
 	expectProblem(http.MethodPost, "/apps/"+app.ID+"/submit", "Bearer dev", "bad-sub-rev", `{"name":"X","purpose":"p","redirect_uris":["https://client.example/callback"],"requested_scopes":["profile"],"client_type":"public","revision":99}`, http.StatusConflict, "conflict", "revision_mismatch")
-	expectProblem(http.MethodPost, "/admin/apps/"+app.ID+"/review", "Bearer admin", "bad-rev", `{"revision":99,"decision":"suspend","approved_scopes":[],"policy":{"grant_seconds":0,"token_seconds":0,"daily_quota":0},"note":"n"}`, http.StatusConflict, "conflict", "revision_mismatch")
+	expectProblem(http.MethodPost, "/admin/apps/"+app.ID+"/review", "Bearer admin", "bad-rev", `{"revision":99,"decision":"suspend","approved_scopes":[],"note":"n"}`, http.StatusConflict, "conflict", "revision_mismatch")
 	expectProblem(http.MethodPost, "/apps/"+app.ID+"/credential", "Bearer dev", "bad-cred-rev", `{"revision":5}`, http.StatusConflict, "conflict", "revision_mismatch")
 
 	app = approve(t, s, app, []string{"profile", "catalog"}, 1)
@@ -133,7 +133,7 @@ func TestProblemReasonSubcodesAndQuotaRetryAfterHeader(t *testing.T) {
 	}
 
 	// 6. revoke revision_mismatch & notice state_conflict
-	gs, e := s.Grants(ctx, alice, "", 10)
+	gs, e := s.ListGrants(ctx, alice, "", "", 10)
 	if e != nil || len(gs.Items) != 1 {
 		t.Fatal(gs, e)
 	}

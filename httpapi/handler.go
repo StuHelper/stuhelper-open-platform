@@ -342,6 +342,10 @@ func (s serverAdapter) AcknowledgeNotice(w http.ResponseWriter, r *http.Request,
 }
 func (s serverAdapter) ExchangeCode(w http.ResponseWriter, r *http.Request) {
 	bad := func(code string, status int) { write(w, status, map[string]string{"error": code}) }
+	if len(r.Header.Values("Origin")) != 0 {
+		bad("unauthorized_client", http.StatusForbidden)
+		return
+	}
 	if len(r.URL.RawQuery) != 0 || !validMediaType(r, "application/x-www-form-urlencoded") || r.ParseForm() != nil {
 		bad("invalid_request", 400)
 		return
@@ -380,6 +384,10 @@ func (s serverAdapter) ExchangeCode(w http.ResponseWriter, r *http.Request) {
 	write(w, 200, result)
 }
 func (s serverAdapter) ReadAuthorizedData(w http.ResponseWriter, r *http.Request, scope sdk.ScopePath, params sdk.ReadAuthorizedDataParams) {
+	if len(r.Header.Values("Origin")) != 0 {
+		s.failure(w, op.WithReason(op.ErrForbidden, "browser_client_unsupported"))
+		return
+	}
 	sc := string(scope)
 	allowed := []string{}
 	switch sc {
