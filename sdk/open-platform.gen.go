@@ -1376,7 +1376,7 @@ type ClientInterface interface {
 
 	// ReadAuthorizedData performs a GET /api/v1/open-platform/data/{scope} (the `ReadAuthorizedData` operationId) request.
 	//
-	// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态，目录和公开评价还检查当前内容准入。按 UTC 日计配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
+	// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态。目录和公开评价检查当前内容准入，通过后按授权所有者计入对应风控读取类别。按 UTC 日计应用配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
 	ReadAuthorizedData(ctx context.Context, scope ScopePath, params *ReadAuthorizedDataParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListOwnGrants performs a GET /api/v1/open-platform/grants (the `ListOwnGrants` operationId) request.
@@ -1768,7 +1768,7 @@ func (c *Client) DecideConsent(ctx context.Context, id ResourceIdPath, params *D
 
 // ReadAuthorizedData performs a GET /api/v1/open-platform/data/{scope} (the `ReadAuthorizedData` operationId) request.
 //
-// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态，目录和公开评价还检查当前内容准入。按 UTC 日计配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
+// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态。目录和公开评价检查当前内容准入，通过后按授权所有者计入对应风控读取类别。按 UTC 日计应用配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
 func (c *Client) ReadAuthorizedData(ctx context.Context, scope ScopePath, params *ReadAuthorizedDataParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReadAuthorizedDataRequest(c.Server, scope, params)
 	if err != nil {
@@ -3268,7 +3268,7 @@ type ClientWithResponsesInterface interface {
 
 	// ReadAuthorizedDataWithResponse performs a GET /api/v1/open-platform/data/{scope} (the `ReadAuthorizedData` operationId) request.
 	//
-	// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态，目录和公开评价还检查当前内容准入。按 UTC 日计配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
+	// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态。目录和公开评价检查当前内容准入，通过后按授权所有者计入对应风控读取类别。按 UTC 日计应用配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ReadAuthorizedDataWithResponse(ctx context.Context, scope ScopePath, params *ReadAuthorizedDataParams, reqEditors ...RequestEditorFn) (*ReadAuthorizedDataResponse, error)
@@ -5429,7 +5429,7 @@ func (c *ClientWithResponses) DecideConsentWithResponse(ctx context.Context, id 
 
 // ReadAuthorizedDataWithResponse performs a GET /api/v1/open-platform/data/{scope} (the `ReadAuthorizedData` operationId) request.
 //
-// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态，目录和公开评价还检查当前内容准入。按 UTC 日计配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
+// 原生端和服务端使用令牌读取所属用户的单一获准范围。请求携带 Origin 时返回 403。每次读取前后检查应用、授权、期限与账号状态。目录和公开评价检查当前内容准入，通过后按授权所有者计入对应风控读取类别。按 UTC 日计应用配额，授权后的尝试含提供方失败均计入。缺失可信来源返回 503。.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ReadAuthorizedDataWithResponse(ctx context.Context, scope ScopePath, params *ReadAuthorizedDataParams, reqEditors ...RequestEditorFn) (*ReadAuthorizedDataResponse, error) {
