@@ -7,6 +7,7 @@ import (
 	"fmt"
 	op "github.com/StuHelper/stuhelper-open-platform"
 	"github.com/StuHelper/stuhelper-open-platform/httpapi"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -28,6 +29,7 @@ type openAPIOperation struct {
 	OperationID string                 `json:"operationId"`
 	Parameters  []map[string]any       `json:"parameters"`
 	Responses   map[string]openAPIResp `json:"responses"`
+	GuardScopes map[string]string      `json:"x-stuhelper-guard-scopes"`
 }
 
 type openAPIResp struct {
@@ -110,6 +112,28 @@ func validateAgainstOpenAPI(t *testing.T, doc openAPIDoc, schema map[string]any,
 	case "boolean":
 		if _, ok := value.(bool); !ok {
 			t.Fatalf("expected boolean, got %T (%v)", value, value)
+		}
+	}
+}
+
+func TestDelegatedDataContractDeclaresGuardScopes(t *testing.T) {
+	var doc openAPIDoc
+	if err := json.Unmarshal(op.OpenAPI(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	const dataPath = "/api/v1/open-platform/data/{scope}"
+	want := map[string]string{
+		"catalog":        "catalog.list",
+		"public_reviews": "review.read",
+	}
+	if got := doc.Paths[dataPath]["get"].GuardScopes; !maps.Equal(got, want) {
+		t.Fatalf("delegated guard categories = %v, want %v", got, want)
+	}
+	for path, methods := range doc.Paths {
+		for method, operation := range methods {
+			if (path != dataPath || method != "get") && operation.GuardScopes != nil {
+				t.Errorf("unexpected delegated guard categories on %s %s", method, path)
+			}
 		}
 	}
 }
