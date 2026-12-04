@@ -158,7 +158,7 @@ func apply(t *testing.T, s *op.Service, owner op.Principal, key string, scopes [
 }
 func approve(t *testing.T, s *op.Service, a op.Application, scopes []string, quota int) op.Application {
 	t.Helper()
-	v, e := s.Review(ctx, admin, a.ID, "approve:"+a.ID+fmt.Sprint(a.Revision), op.ReviewInput{Revision: a.Revision, Decision: "approve", ApprovedScopes: scopes, Policy: &op.Policy{GrantSeconds: 600, TokenSeconds: 600, DailyQuota: quota}, Note: "Reviewed synthetic purpose"})
+	v, e := s.Review(ctx, admin, a.ID, "approve:"+a.ID+fmt.Sprint(a.Revision), op.ReviewInput{Revision: a.Revision, Decision: "approve", ApprovedScopes: scopes, Policy: &op.Policy{GrantSeconds: 600, TokenSeconds: 600, DailyQuota: quota}})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -503,7 +503,7 @@ func TestSuspensionConsentBindingAndConcurrentQuota(t *testing.T) {
 	if ok.Load() != 10 || limited.Load() != 10 || x.source.calls.Load() != 10 {
 		t.Fatal(ok.Load(), limited.Load(), x.source.calls.Load())
 	}
-	suspended, e := s.Review(ctx, admin, a.ID, "suspend", op.ReviewInput{Revision: a.Revision, Decision: "suspend", ApprovedScopes: []string{}, Note: "Synthetic suspension"})
+	suspended, e := s.Review(ctx, admin, a.ID, "suspend", op.ReviewInput{Revision: a.Revision, Decision: "suspend", ApprovedScopes: []string{}})
 	if e != nil {
 		t.Fatal(e)
 	}

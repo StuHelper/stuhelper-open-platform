@@ -277,7 +277,7 @@ func TestGrantsLifecycleMetadataFilteringOrderingAndWholeRevoke(t *testing.T) {
 	x.clock.Add(10)
 	_ = tokenFor(t, s, alice, appSuspended, "g-suspended", []string{"profile"})
 	x.clock.Add(5)
-	if _, e = s.Review(ctx, admin, appSuspended.ID, "sus-app", op.ReviewInput{Revision: appSuspended.Revision, Decision: "suspend", ApprovedScopes: []string{}, Note: "Suspended for test"}); e != nil {
+	if _, e = s.Review(ctx, admin, appSuspended.ID, "sus-app", op.ReviewInput{Revision: appSuspended.Revision, Decision: "suspend", ApprovedScopes: []string{}}); e != nil {
 		t.Fatal(e)
 	}
 

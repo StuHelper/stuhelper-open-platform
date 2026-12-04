@@ -107,7 +107,7 @@ func TestRevokeAndReconsentStateMachineSuspendedResubmitAckMonotonicityAndTermin
 	}
 
 	// 5. A-09(1): Resubmission from changes_requested preserves reviewer note and clears secret_hash if switched to public;
-	// suspended application CANNOT be self-resubmitted by developer to wipe suspension note.
+	// a suspended application cannot be self-resubmitted by the developer.
 	app2 := apply(t, s, dev, "resubmit-app", []string{"profile"}, "confidential")
 	if _, err = s.RotateCredential(ctx, dev, app2.ID, "app2-secret", 0); err != nil {
 		t.Fatal(err)
@@ -116,9 +116,11 @@ func TestRevokeAndReconsentStateMachineSuspendedResubmitAckMonotonicityAndTermin
 		Revision:       app2.Revision,
 		Decision:       "changes_requested",
 		ApprovedScopes: []string{},
-		Note:           "Clarify data retention details",
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = x.db.Exec(`UPDATE open_platform.apps SET document = jsonb_set(document, '{note}', to_jsonb($1::text)) WHERE id=$2`, "Clarify data retention details", app2.ID); err != nil {
 		t.Fatal(err)
 	}
 	resubmitted, err := s.Apply(ctx, dev, app2.ID, "resubmit-public", op.ApplicationInput{
@@ -146,7 +148,6 @@ func TestRevokeAndReconsentStateMachineSuspendedResubmitAckMonotonicityAndTermin
 		Revision:       resubmitted.Revision,
 		Decision:       "suspend",
 		ApprovedScopes: []string{},
-		Note:           "Policy violation: unauthorized scraping",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +163,7 @@ func TestRevokeAndReconsentStateMachineSuspendedResubmitAckMonotonicityAndTermin
 		t.Fatalf("expected ErrConflict when developer resubmits suspended app, got %v", err)
 	}
 	afterAttempt, err := s.Application(ctx, admin, app2.ID)
-	if err != nil || afterAttempt.State != "suspended" || afterAttempt.Note != "Policy violation: unauthorized scraping" {
+	if err != nil || afterAttempt.State != "suspended" || afterAttempt.Note != "" {
 		t.Fatalf("suspended app state or note altered: %+v err=%v", afterAttempt, err)
 	}
 

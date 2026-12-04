@@ -163,7 +163,6 @@ func toAdminApp(a op.AppRecord, activeGrants int) op.AdminApplication {
 		ApprovedScopes:     append([]string{}, a.View.ApprovedScopes...),
 		ClientType:         a.View.ClientType,
 		State:              a.View.State,
-		Note:               a.View.Note,
 		Revision:           a.View.Revision,
 		CredentialRevision: a.View.CredentialRevision,
 		Policy:             a.View.Policy,

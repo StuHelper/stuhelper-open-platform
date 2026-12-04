@@ -216,7 +216,7 @@ func (s *Service) Review(ctx context.Context, p Principal, id, key string, in Re
 	if !p.Admin {
 		return out, WithReason(ErrForbidden, "admin_required")
 	}
-	if !validID(id) || in.Revision < 1 || !validText(in.Note, 1000, true) || (in.Decision != "approve" && in.Decision != "changes_requested" && in.Decision != "suspend") {
+	if !validID(id) || in.Revision < 1 || (in.Decision != "approve" && in.Decision != "changes_requested" && in.Decision != "suspend") {
 		return out, ErrInput
 	}
 	var e error
@@ -268,14 +268,14 @@ func (s *Service) Review(ctx context.Context, p Principal, id, key string, in Re
 				a.TerminatedAt = &now
 			}
 			a.View.Revision++
-			a.View.Note = in.Note
+			a.View.Note = ""
 			a.UpdatedAt = now
 			a.ReviewedBy = p.Owner
 			a.ReviewedAt = &now
 			if e = t.SaveApp(a); e != nil {
 				return out, auditSpec{}, e
 			}
-			return a.View, auditSpec{actor: p.Owner, action: "application_reviewed", target: a.View.ID, reason: in.Note}, nil
+			return a.View, auditSpec{actor: p.Owner, action: "application_reviewed", target: a.View.ID, reason: in.Decision}, nil
 		})
 		return e
 	})

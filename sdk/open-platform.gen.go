@@ -530,7 +530,6 @@ type AdminApplication struct {
 	CredentialRevision int64      `json:"credential_revision"`
 	Id                 string     `json:"id"`
 	Name               string     `json:"name"`
-	Note               string     `json:"note"`
 	Owner              string     `json:"owner"`
 
 	// Policy 当前应用策略。未设置审批策略时，各字段显示为零。
@@ -571,7 +570,9 @@ type Application struct {
 	CredentialRevision int64      `json:"credential_revision"`
 	Id                 string     `json:"id"`
 	Name               string     `json:"name"`
-	Note               string     `json:"note"`
+
+	// Note 应用的历史审核说明或系统状态说明。
+	Note string `json:"note"`
 
 	// Policy 当前应用策略。未设置审批策略时，各字段显示为零。
 	Policy  Policy `json:"policy"`
@@ -845,11 +846,10 @@ type QQBinding struct {
 	Number *string `json:"number,omitempty"`
 }
 
-// ReviewInput 批准时必须提交策略和至少一个申请范围。要求修改或停用时填写空范围并省略策略。
+// ReviewInput 批准时提交策略和至少一个申请范围。要求修改或停用时提交空范围。系统自动记录审核决定。
 type ReviewInput struct {
 	ApprovedScopes []Scope             `json:"approved_scopes"`
 	Decision       ReviewInputDecision `json:"decision"`
-	Note           string              `json:"note"`
 	Policy         *ApprovalPolicy     `json:"policy,omitempty"`
 	Revision       int64               `json:"revision"`
 }

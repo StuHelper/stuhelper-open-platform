@@ -33,7 +33,7 @@ func TestBacklogObservesPendingNoticesAndRetentionLag(t *testing.T) {
 	// Non-expiry suspension creates pending notice backlog immediately even before grant expires_at.
 	app2 := approve(t, s, apply(t, s, dev, "backlog-sus", []string{"profile"}, "public"), []string{"profile"}, 100)
 	_ = tokenFor(t, s, bob, app2, "backlog-bob", []string{"profile"})
-	if _, e = s.Review(ctx, admin, app2.ID, "sus-backlog", op.ReviewInput{Revision: app2.Revision, Decision: "suspend", ApprovedScopes: []string{}, Note: "suspend"}); e != nil {
+	if _, e = s.Review(ctx, admin, app2.ID, "sus-backlog", op.ReviewInput{Revision: app2.Revision, Decision: "suspend", ApprovedScopes: []string{}}); e != nil {
 		t.Fatal(e)
 	}
 	suspendedAt := s.Now()

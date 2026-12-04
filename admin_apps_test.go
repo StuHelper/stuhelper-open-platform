@@ -45,13 +45,13 @@ func TestApplicationReviewPolicyMatchesDecisionAndPreservesExactSeconds(t *testi
 		}
 		return w
 	}
-	review("zero-quota", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":0},"note":""}`, app.Revision), http.StatusBadRequest)
-	review("no-policy", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"note":""}`, app.Revision), http.StatusBadRequest)
-	review("token-longer-than-grant", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":71,"token_seconds":637,"daily_quota":1},"note":""}`, app.Revision), http.StatusBadRequest)
-	review("policy-not-applicable", fmt.Sprintf(`{"decision":"changes_requested","revision":%d,"approved_scopes":[],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":1},"note":"Clarify data usage"}`, app.Revision), http.StatusBadRequest)
-	review("scopes-not-applicable", fmt.Sprintf(`{"decision":"suspend","revision":%d,"approved_scopes":["profile"],"note":"Suspended"}`, app.Revision), http.StatusBadRequest)
+	review("zero-quota", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":0}}`, app.Revision), http.StatusBadRequest)
+	review("no-policy", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"]}`, app.Revision), http.StatusBadRequest)
+	review("token-longer-than-grant", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":71,"token_seconds":637,"daily_quota":1}}`, app.Revision), http.StatusBadRequest)
+	review("policy-not-applicable", fmt.Sprintf(`{"decision":"changes_requested","revision":%d,"approved_scopes":[],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":1}}`, app.Revision), http.StatusBadRequest)
+	review("scopes-not-applicable", fmt.Sprintf(`{"decision":"suspend","revision":%d,"approved_scopes":["profile"]}`, app.Revision), http.StatusBadRequest)
 
-	originalPayload := fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":1},"note":"Approved"}`, app.Revision)
+	originalPayload := fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":1}}`, app.Revision)
 	response := review("approval", originalPayload, http.StatusOK)
 	if replay := review("approval", originalPayload, http.StatusOK); replay.Body.String() != response.Body.String() {
 		t.Fatal("replaying the approved request changed its result")
@@ -62,12 +62,12 @@ func TestApplicationReviewPolicyMatchesDecisionAndPreservesExactSeconds(t *testi
 	if err != nil || current.Revision != app.Revision+1 || current.Policy != want {
 		t.Fatalf("approval must preserve second-level expiry and exact quota: %+v, err=%v", current.Policy, err)
 	}
-	review("rereview", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":1},"note":"Updated note"}`, current.Revision), http.StatusOK)
+	review("rereview", fmt.Sprintf(`{"decision":"approve","revision":%d,"approved_scopes":["profile"],"policy":{"grant_seconds":637,"token_seconds":71,"daily_quota":1}}`, current.Revision), http.StatusOK)
 	current, err = x.s.AdminApplication(ctx, admin, app.ID)
-	if err != nil || current.Revision != app.Revision+2 || current.Policy != want || current.Note != "Updated note" {
-		t.Fatalf("reviewing the same policy with a new note changed the fields: %+v, err=%v", current, err)
+	if err != nil || current.Revision != app.Revision+2 || current.Policy != want {
+		t.Fatalf("reviewing the same policy changed the fields: %+v, err=%v", current, err)
 	}
-	review("suspension", fmt.Sprintf(`{"decision":"suspend","revision":%d,"approved_scopes":[],"note":"Suspended"}`, current.Revision), http.StatusOK)
+	review("suspension", fmt.Sprintf(`{"decision":"suspend","revision":%d,"approved_scopes":[]}`, current.Revision), http.StatusOK)
 	suspended, err := x.s.AdminApplication(ctx, admin, app.ID)
 	if err != nil || suspended.State != "suspended" || suspended.Revision != app.Revision+3 || suspended.Policy != want {
 		t.Fatalf("suspension must not replace the last reviewed policy: %+v, err=%v", suspended, err)
@@ -85,7 +85,7 @@ func TestAdminApplicationFilteringOrderingAndDetailStats(t *testing.T) {
 	x.clock.Add(10)
 	app2 := apply(t, s, dev, "app-2", []string{"profile"}, "confidential")
 	x.clock.Add(5)
-	if _, e := s.Review(ctx, admin, app2.ID, "chg-2", op.ReviewInput{Revision: app2.Revision, Decision: "changes_requested", ApprovedScopes: []string{}, Note: "Clarify callback domain"}); e != nil {
+	if _, e := s.Review(ctx, admin, app2.ID, "chg-2", op.ReviewInput{Revision: app2.Revision, Decision: "changes_requested", ApprovedScopes: []string{}}); e != nil {
 		t.Fatal(e)
 	}
 
@@ -94,7 +94,7 @@ func TestAdminApplicationFilteringOrderingAndDetailStats(t *testing.T) {
 	x.clock.Add(5)
 	app3 = approve(t, s, app3, []string{"profile"}, 100)
 	x.clock.Add(5)
-	if _, e := s.Review(ctx, admin, app3.ID, "sus-3", op.ReviewInput{Revision: app3.Revision, Decision: "suspend", ApprovedScopes: []string{}, Note: "Suspended for audit"}); e != nil {
+	if _, e := s.Review(ctx, admin, app3.ID, "sus-3", op.ReviewInput{Revision: app3.Revision, Decision: "suspend", ApprovedScopes: []string{}}); e != nil {
 		t.Fatal(e)
 	}
 
