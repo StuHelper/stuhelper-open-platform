@@ -18,7 +18,6 @@ func TestEmptyCleanupPreservesAuditSnapshotAndMutationsRecordTargetsReasonsAndCo
 		Decision:       "approve",
 		ApprovedScopes: []string{"profile"},
 		Policy:         &op.Policy{GrantSeconds: 600, TokenSeconds: 300, DailyQuota: 50},
-		Note:           "Approved with explicit audit reason",
 	})
 	if e != nil {
 		t.Fatal(e)
@@ -77,8 +76,8 @@ func TestEmptyCleanupPreservesAuditSnapshotAndMutationsRecordTargetsReasonsAndCo
 		t.Fatalf("expected application_submitted for %s, got %+v err=%v", created.ID, submitted.Records, e)
 	}
 	reviewed, e := x.repo.ReadAudit(ctx, auditquery.Request{Scopes: scopes, Target: created.ID, Action: "application_reviewed", Until: until, Limit: 10})
-	if e != nil || len(reviewed.Records) != 1 || reviewed.Records[0].Actor != admin.Owner || reviewed.Records[0].Reason != "Approved with explicit audit reason" {
-		t.Fatalf("expected application_reviewed with reason, got %+v err=%v", reviewed.Records, e)
+	if e != nil || len(reviewed.Records) != 1 || reviewed.Records[0].Actor != admin.Owner || reviewed.Records[0].Reason != "approve" {
+		t.Fatalf("expected application_reviewed with decision, got %+v err=%v", reviewed.Records, e)
 	}
 	replayedAudit, e := x.repo.ReadAudit(ctx, auditquery.Request{Scopes: scopes, Target: grantID, Action: "code_replay_revoked", Until: until, Limit: 10})
 	if e != nil || len(replayedAudit.Records) != 1 || replayedAudit.Records[0].Actor != "app:"+approved.ID {

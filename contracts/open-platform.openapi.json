@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "StuHelper open platform",
-    "version": "0.2.1"
+    "version": "0.3.0"
   },
   "paths": {
     "/api/v1/open-platform/apps": {
@@ -1632,7 +1632,8 @@
           },
           "note": {
             "type": "string",
-            "maxLength": 1000
+            "maxLength": 1000,
+            "description": "应用的历史审核说明或系统状态说明。"
           },
           "revision": {
             "type": "integer",
@@ -1678,7 +1679,7 @@
       },
       "ReviewInput": {
         "type": "object",
-        "description": "批准时必须提交策略和至少一个申请范围。要求修改或停用时填写空范围并省略策略。",
+        "description": "批准时提交策略和至少一个申请范围。要求修改或停用时提交空范围。系统自动记录审核决定。",
         "additionalProperties": false,
         "properties": {
           "revision": {
@@ -1703,17 +1704,12 @@
           },
           "policy": {
             "$ref": "#/components/schemas/ApprovalPolicy"
-          },
-          "note": {
-            "type": "string",
-            "maxLength": 1000
           }
         },
         "required": [
           "revision",
           "decision",
-          "approved_scopes",
-          "note"
+          "approved_scopes"
         ]
       },
       "Revision": {
@@ -2264,10 +2260,6 @@
               "suspended"
             ]
           },
-          "note": {
-            "type": "string",
-            "maxLength": 1000
-          },
           "revision": {
             "type": "integer",
             "format": "int64"
@@ -2313,7 +2305,6 @@
           "approved_scopes",
           "client_type",
           "state",
-          "note",
           "revision",
           "credential_revision",
           "policy",

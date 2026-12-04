@@ -98,7 +98,6 @@ type AdminApplication struct {
 	ApprovedScopes     []string   `json:"approved_scopes"`
 	ClientType         string     `json:"client_type"`
 	State              string     `json:"state"`
-	Note               string     `json:"note"`
 	Revision           int64      `json:"revision"`
 	CredentialRevision int64      `json:"credential_revision"`
 	Policy             Policy     `json:"policy"`
@@ -124,7 +123,6 @@ type ReviewInput struct {
 	Decision       string   `json:"decision"`
 	ApprovedScopes []string `json:"approved_scopes"`
 	Policy         *Policy  `json:"policy,omitempty"`
-	Note           string   `json:"note"`
 }
 type Credential struct {
 	AppID       string `json:"app_id"`

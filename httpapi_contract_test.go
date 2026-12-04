@@ -230,7 +230,7 @@ func TestGeneratedServerBindingAndOpenAPIContractValidation(t *testing.T) {
 	callChecked("/apps", http.MethodGet, "/apps?limit=10", "Bearer dev", "", "", "", http.StatusOK)
 	callChecked("/admin/apps", http.MethodGet, "/admin/apps?limit=10", "Bearer admin", "", "", "", http.StatusOK)
 
-	wRev := callChecked("/admin/apps/{id}/review", http.MethodPost, "/admin/apps/"+created.ID+"/review", "Bearer admin", "k-rev", fmt.Sprintf(`{"revision":%d,"decision":"approve","approved_scopes":["profile"],"policy":{"grant_seconds":600,"token_seconds":600,"daily_quota":50},"note":"ok"}`, created.Revision), "application/json", http.StatusOK)
+	wRev := callChecked("/admin/apps/{id}/review", http.MethodPost, "/admin/apps/"+created.ID+"/review", "Bearer admin", "k-rev", fmt.Sprintf(`{"revision":%d,"decision":"approve","approved_scopes":["profile"],"policy":{"grant_seconds":600,"token_seconds":600,"daily_quota":50}}`, created.Revision), "application/json", http.StatusOK)
 	_ = json.Unmarshal(wRev.Body.Bytes(), &created)
 
 	wCred := callChecked("/apps/{id}/credential", http.MethodPost, "/apps/"+created.ID+"/credential", "Bearer dev", "k-cred", `{"revision":0}`, "application/json", http.StatusOK)
