@@ -365,6 +365,7 @@ export interface components {
             client_type: components["schemas"]["ClientType"];
             /** @enum {string} */
             state: "pending" | "changes_requested" | "active" | "suspended";
+            /** @description 应用的历史审核说明或系统状态说明。 */
             note: string;
             /** Format: int64 */
             revision: number;
@@ -381,7 +382,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description 批准时必须提交策略和至少一个申请范围。要求修改或停用时填写空范围并省略策略。 */
+        /** @description 批准时提交策略和至少一个申请范围。要求修改或停用时提交空范围。系统自动记录审核决定。 */
         ReviewInput: {
             /** Format: int64 */
             revision: number;
@@ -389,7 +390,6 @@ export interface components {
             decision: "approve" | "changes_requested" | "suspend";
             approved_scopes: components["schemas"]["Scope"][];
             policy?: components["schemas"]["ApprovalPolicy"];
-            note: string;
         };
         Revision: {
             /** Format: int64 */
@@ -535,7 +535,6 @@ export interface components {
             client_type: components["schemas"]["ClientType"];
             /** @enum {string} */
             state: "pending" | "changes_requested" | "active" | "suspended";
-            note: string;
             /** Format: int64 */
             revision: number;
             /** Format: int64 */
