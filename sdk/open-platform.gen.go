@@ -332,6 +332,7 @@ const (
 	ProblemReasonDailyQuotaExceeded         ProblemReason = "daily_quota_exceeded"
 	ProblemReasonIdempotencyConflict        ProblemReason = "idempotency_conflict"
 	ProblemReasonPendingConsentLimitReached ProblemReason = "pending_consent_limit_reached"
+	ProblemReasonRateLimitExceeded          ProblemReason = "rate_limit_exceeded"
 	ProblemReasonRedirectUriMismatch        ProblemReason = "redirect_uri_mismatch"
 	ProblemReasonRevisionMismatch           ProblemReason = "revision_mismatch"
 	ProblemReasonScopeNotAuthorized         ProblemReason = "scope_not_authorized"
@@ -366,6 +367,8 @@ func (e ProblemReason) Valid() bool {
 	case ProblemReasonIdempotencyConflict:
 		return true
 	case ProblemReasonPendingConsentLimitReached:
+		return true
+	case ProblemReasonRateLimitExceeded:
 		return true
 	case ProblemReasonRedirectUriMismatch:
 		return true
@@ -614,7 +617,7 @@ type ApprovalPolicy struct {
 	// GrantSeconds 自用户确认起应用整个授权的有效期，精确到秒。
 	GrantSeconds int `json:"grant_seconds"`
 
-	// TokenSeconds 访问令牌有效期，精确到秒，不得超过授权有效期。
+	// TokenSeconds 兼容输入及未启用平台配置中心时的回退访问令牌有效期（秒）。启用统一配置中心后，签发令牌实际采用全局策略 open-platform.access_token_ttl_seconds，并受用户授权到期时间上界约束。
 	TokenSeconds int `json:"token_seconds"`
 }
 

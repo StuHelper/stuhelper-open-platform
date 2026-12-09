@@ -291,6 +291,43 @@ func validVerifier(v string) bool {
 	}
 	return true
 }
+func (s *Service) authenticateExchangeConsent(t Transaction, located ConsentRecord, in TokenInput) (ConsentRecord, AppRecord, bool, error) {
+	if e := s.activeOwner(t, located.Owner); e != nil {
+		return ConsentRecord{}, AppRecord{}, false, e
+	}
+	c, e := t.Consent(located.View.ID)
+	if e != nil {
+		return ConsentRecord{}, AppRecord{}, false, lookupError(e)
+	}
+	if c.Input.ClientID != in.ClientID {
+		return ConsentRecord{}, AppRecord{}, false, ErrUnauthenticated
+	}
+	a, e := s.validApp(t, c.Input.ClientID)
+	if e != nil {
+		return ConsentRecord{}, AppRecord{}, false, e
+	}
+	if a.View.ClientType == "confidential" && !sameHash(a.SecretHash, hash(in.ClientSecret)) {
+		return ConsentRecord{}, AppRecord{}, false, ErrClient
+	}
+	if a.View.ClientType == "public" && in.ClientSecret != "" {
+		return ConsentRecord{}, AppRecord{}, false, ErrInput
+	}
+	challenge := sha256.Sum256([]byte(in.Verifier))
+	if c.Decision != "approve" || c.Input.RedirectURI != in.RedirectURI || a.View.Revision != c.AppRevision || base64.RawURLEncoding.EncodeToString(challenge[:]) != c.Input.Challenge {
+		return ConsentRecord{}, AppRecord{}, false, ErrUnauthenticated
+	}
+	if c.Consumed {
+		if e := t.RevokeCodeTokens(c.View.ID, c.GrantID); e != nil {
+			return ConsentRecord{}, AppRecord{}, false, e
+		}
+		if e := t.Event("app:"+c.Input.ClientID, "code_replay_revoked", c.GrantID, c.View.ID, "authorization_code_replayed", s.now()); e != nil {
+			return ConsentRecord{}, AppRecord{}, false, e
+		}
+		return c, a, true, nil
+	}
+	return c, a, false, nil
+}
+
 func (s *Service) Exchange(ctx context.Context, in TokenInput) (Token, error) {
 	var out Token
 	replayed := false
@@ -300,44 +337,61 @@ func (s *Service) Exchange(ctx context.Context, in TokenInput) (Token, error) {
 	if in.GrantType != "authorization_code" || !validToken(in.ClientID, 64) || !validToken(in.RedirectURI, 2048) || !validToken(in.Code, 160) || (in.ClientSecret != "" && !validToken(in.ClientSecret, 256)) || !validVerifier(in.Verifier) {
 		return out, ErrInput
 	}
-	dbCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	located, e := s.Repo.LocateCode(dbCtx, hash(in.Code))
+	locateCtx, cancelLocate := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelLocate()
+	located, e := s.Repo.LocateCode(locateCtx, hash(in.Code))
 	if e != nil {
 		return out, lookupError(e)
 	}
-	e = s.sharedTransaction(dbCtx, located.Owner, located.Input.ClientID, func(t Transaction) error {
-		if e := s.activeOwner(t, located.Owner); e != nil {
-			return e
-		}
-		c, e := t.Consent(located.View.ID)
-		if e != nil {
-			return lookupError(e)
-		}
-		if c.Input.ClientID != in.ClientID {
-			return ErrUnauthenticated
-		}
-		a, e := s.validApp(t, c.Input.ClientID)
-		if e != nil {
-			return e
-		}
-		if a.View.ClientType == "confidential" && !sameHash(a.SecretHash, hash(in.ClientSecret)) {
-			return ErrClient
-		}
-		if a.View.ClientType == "public" && in.ClientSecret != "" {
-			return ErrInput
-		}
-		challenge := sha256.Sum256([]byte(in.Verifier))
-		if c.Decision != "approve" || c.Input.RedirectURI != in.RedirectURI || a.View.Revision != c.AppRevision || base64.RawURLEncoding.EncodeToString(challenge[:]) != c.Input.Challenge {
-			return ErrUnauthenticated
-		}
-		if c.Consumed {
-			if e := t.RevokeCodeTokens(c.View.ID, c.GrantID); e != nil {
-				return e
+	// Handle already-consumed authorization-code replay revocation BEFORE any
+	// policy-store I/O so slow or unavailable policy reads never block revocation.
+	if located.Consumed {
+		e = s.sharedTransaction(locateCtx, located.Owner, located.Input.ClientID, func(t Transaction) error {
+			_, _, hit, err := s.authenticateExchangeConsent(t, located, in)
+			if err != nil {
+				return err
 			}
-			if e := t.Event("app:"+c.Input.ClientID, "code_replay_revoked", c.GrantID, c.View.ID, "authorization_code_replayed", s.now()); e != nil {
-				return e
+			replayed = hit
+			return nil
+		})
+		if e != nil {
+			return Token{}, e
+		}
+		if replayed {
+			return Token{}, ErrUnauthenticated
+		}
+	}
+	policyTTLSecs, hasPolicyTTL, ttlErr := s.policyAccessTokenTTLSeconds(ctx)
+	if ttlErr != nil {
+		// Even if TTL policy lookup failed or timed out while another concurrent
+		// exchange consumed the code, re-check under a bounded non-cancelled
+		// transaction so replay revocation is never skipped.
+		revokeCtx, cancelRevoke := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancelRevoke()
+		revokeErr := s.sharedTransaction(revokeCtx, located.Owner, located.Input.ClientID, func(t Transaction) error {
+			_, _, hit, err := s.authenticateExchangeConsent(t, located, in)
+			if err != nil {
+				return err
 			}
+			replayed = hit
+			return nil
+		})
+		if revokeErr != nil {
+			return Token{}, revokeErr
+		}
+		if replayed {
+			return Token{}, ErrUnauthenticated
+		}
+		return Token{}, ttlErr
+	}
+	txCtx, cancelTx := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelTx()
+	e = s.sharedTransaction(txCtx, located.Owner, located.Input.ClientID, func(t Transaction) error {
+		c, a, hit, err := s.authenticateExchangeConsent(t, located, in)
+		if err != nil {
+			return err
+		}
+		if hit {
 			replayed = true
 			return nil
 		}
@@ -360,7 +414,11 @@ func (s *Service) Exchange(ctx context.Context, in TokenInput) (Token, error) {
 			return e
 		}
 		token := "op_" + raw
-		expires := s.now().Add(time.Duration(a.View.Policy.TokenSeconds) * time.Second)
+		tokenSeconds := a.View.Policy.TokenSeconds
+		if hasPolicyTTL {
+			tokenSeconds = policyTTLSecs
+		}
+		expires := s.now().Add(time.Duration(tokenSeconds) * time.Second)
 		if g.View.ExpiresAt.Before(expires) {
 			expires = g.View.ExpiresAt
 		}

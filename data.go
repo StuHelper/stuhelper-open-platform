@@ -17,7 +17,7 @@ func validSingle(v string, max int, empty bool) bool {
 }
 
 func stringRevision(v int64) string { return strconv.FormatInt(v, 10) }
-func (s *Service) authorizeToken(t Transaction, h, scope string, count bool) (GrantRecord, QuotaWindow, error) {
+func (s *Service) authorizeToken(t Transaction, h, scope string, count bool, rpm int, rpmRev int64, enforceRPM bool) (GrantRecord, QuotaWindow, error) {
 	var empty GrantRecord
 	var qw QuotaWindow
 	v, e := t.Token(h)
@@ -43,6 +43,11 @@ func (s *Service) authorizeToken(t Transaction, h, scope string, count bool) (Gr
 		return empty, qw, WithReason(ErrForbidden, "scope_not_authorized")
 	}
 	if count {
+		if enforceRPM {
+			if allowed, retryAfter := s.allowAppRPM(a.View.ID, rpm, rpmRev); !allowed {
+				return empty, qw, WithReasonRetryAfter(ErrQuota, "rate_limit_exceeded", retryAfter)
+			}
+		}
 		used, e := t.Quota(a.View.ID, s.now().Format("2006-01-02"), a.View.Policy.DailyQuota)
 		rem := a.View.Policy.DailyQuota - used
 		if rem < 0 {
@@ -88,6 +93,10 @@ func (s *Service) ReadWithQuota(ctx context.Context, token, scope string, q Quer
 	if s.Source == nil {
 		return out, qw, ErrUnavailable
 	}
+	rpm, rpmRev, enforceRPM, e := s.policyAppRateLimitRPM(ctx)
+	if e != nil {
+		return out, qw, e
+	}
 	h := hash(token)
 	preCtx, preCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer preCancel()
@@ -98,7 +107,7 @@ func (s *Service) ReadWithQuota(ctx context.Context, token, scope string, q Quer
 	var grant GrantRecord
 	e = s.sharedTransaction(preCtx, located.Owner, located.View.AppID, func(t Transaction) error {
 		var e error
-		grant, qw, e = s.authorizeToken(t, h, scope, true)
+		grant, qw, e = s.authorizeToken(t, h, scope, true, rpm, rpmRev, enforceRPM)
 		return e
 	})
 	if e != nil {
@@ -128,7 +137,7 @@ func (s *Service) ReadWithQuota(ctx context.Context, token, scope string, q Quer
 	}
 	// Recheck after provider I/O. A concurrent withdrawal must discard already-fetched data.
 	e = s.sharedTransaction(ctx, located.Owner, located.View.AppID, func(t Transaction) error {
-		current, _, e := s.authorizeToken(t, h, scope, false)
+		current, _, e := s.authorizeToken(t, h, scope, false, 0, 0, false)
 		if e != nil {
 			return e
 		}
