@@ -55,7 +55,12 @@ func (h Handler) failure(w http.ResponseWriter, e error) {
 	case errors.Is(e, op.ErrQuota):
 		code, status = "quota_exceeded", 429
 		retryAfter := 86400
-		if h.Service != nil {
+		if op.ErrorReason(e) == "rate_limit_exceeded" {
+			retryAfter = op.ErrorRetryAfter(e)
+			if retryAfter < 1 {
+				retryAfter = 60
+			}
+		} else if h.Service != nil {
 			retryAfter = h.Service.RetryAfterSeconds()
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))

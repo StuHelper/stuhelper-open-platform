@@ -24,8 +24,9 @@ type Problem struct {
 	Reason string `json:"reason,omitempty"`
 }
 type ReasonError struct {
-	Base   error
-	Reason string
+	Base       error
+	Reason     string
+	RetryAfter int
 }
 
 func (e ReasonError) Error() string { return e.Base.Error() + ":" + e.Reason }
@@ -36,12 +37,25 @@ func WithReason(base error, reason string) error {
 	}
 	return ReasonError{Base: base, Reason: reason}
 }
+func WithReasonRetryAfter(base error, reason string, retryAfter int) error {
+	if base == nil || reason == "" {
+		return base
+	}
+	return ReasonError{Base: base, Reason: reason, RetryAfter: retryAfter}
+}
 func ErrorReason(err error) string {
 	var r ReasonError
 	if errors.As(err, &r) {
 		return r.Reason
 	}
 	return ""
+}
+func ErrorRetryAfter(err error) int {
+	var r ReasonError
+	if errors.As(err, &r) {
+		return r.RetryAfter
+	}
+	return 0
 }
 
 var Scopes = []string{"student_status", "schools", "qq_binding_status", "qq_binding_details", "profile", "schedule", "catalog", "public_reviews"}

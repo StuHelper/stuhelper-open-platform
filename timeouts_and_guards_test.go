@@ -52,8 +52,7 @@ func TestOutOfTxTimeoutsNilSourceQuotaErrorWhitelistRedirectParamsAndExchangeCli
 	s := x.s
 
 	// 1. A-12(2): Issuer validation (empty hostname https://:443 or >512 bytes) and RedirectURI query validation.
-	badIssuerSvc := *s
-	badIssuerSvc.Issuer = "https://:443"
+	badIssuerSvc := op.Service{Repo: s.Repo, Source: s.Source, CodeKey: s.CodeKey, Issuer: "https://:443"}
 	if err := badIssuerSvc.Validate(); !errors.Is(err, op.ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable for https://:443 Issuer, got %v", err)
 	}

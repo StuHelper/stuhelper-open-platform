@@ -1445,7 +1445,8 @@
           "redirect_uri_mismatch",
           "browser_client_unsupported",
           "admin_required",
-          "daily_quota_exceeded"
+          "daily_quota_exceeded",
+          "rate_limit_exceeded"
         ]
       },
       "Problem": {
@@ -1505,7 +1506,7 @@
             "type": "integer",
             "minimum": 60,
             "maximum": 3600,
-            "description": "访问令牌有效期，精确到秒，不得超过授权有效期。"
+            "description": "兼容输入及未启用平台配置中心时的回退访问令牌有效期（秒）。启用统一配置中心后，签发令牌实际采用全局策略 open-platform.access_token_ttl_seconds，并受用户授权到期时间上界约束。"
           },
           "daily_quota": {
             "type": "integer",
@@ -2910,7 +2911,7 @@
         }
       },
       "QuotaExceeded": {
-        "description": "调用配额用尽",
+        "description": "日配额用尽或分钟级应用限流触发",
         "content": {
           "application/json": {
             "schema": {
@@ -2920,7 +2921,7 @@
         },
         "headers": {
           "Retry-After": {
-            "description": "距离下一个 UTC 00:00:00 日配额重置窗口的剩余秒数。",
+            "description": "当 reason 为 rate_limit_exceeded 时为距离令牌桶补充出下一个可用配额的秒数；当触发日配额上限时为距离下一个 UTC 00:00:00 日配额重置窗口的剩余秒数。",
             "schema": {
               "type": "integer",
               "minimum": 1,

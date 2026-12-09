@@ -14,18 +14,28 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/StuHelper/stuhelper-platform/policy"
+	"golang.org/x/time/rate"
 )
 
 type Service struct {
-	Repo    Repository
-	Source  Source
-	Now     func() time.Time
-	Random  io.Reader
-	CodeKey []byte
-	Issuer  string
+	Repo        Repository
+	Source      Source
+	Now         func() time.Time
+	Random      io.Reader
+	CodeKey     []byte
+	Issuer      string
+	Policies    *policy.Store
+	rpmMu       sync.Mutex
+	rpmLastNow  time.Time
+	rpmLimit    int
+	rpmRevision int64
+	rpmBuckets  map[string]*rate.Limiter
 }
 
 // Validate checks required dependencies and private protocol configuration.
