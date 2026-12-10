@@ -82,3 +82,7 @@ scenario_tests:
     - cleanup_test.go#TestCleanupAppliesIndependentBatchesAcrossEightCategories
     - governance_test.go#TestQuotaHeadersPendingAckOverdueInspectionAndArchiveRetention
     - backlog_test.go#TestBacklogObservesPendingNoticesAndRetentionLag
+  MIGRATE-GOOSE-01:
+    - postgres/standards_test.go#TestOpenPlatformGooseMigrationUpgradeAndTamperRejection
+  OUTBOX-LEASE-01:
+    - postgres/standards_test.go#TestOpenPlatformOutboxLeaseTakeoverDeadLetterAndInbox

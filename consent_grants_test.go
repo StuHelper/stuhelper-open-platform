@@ -442,7 +442,10 @@ func TestLegacyConsentKeepsDisplayedApprovalRevision(t *testing.T) {
 		if _, err = x.db.Exec(`UPDATE open_platform.consents SET document=jsonb_set(document-'AppRevision','{View,application,revision}',to_jsonb($2::bigint)) WHERE id=$1`, c.ID, revision); err != nil {
 			t.Fatal(err)
 		}
-		if err = postgres.Migrate(ctx, x.db); err != nil {
+		if _, err = x.db.Exec(`DROP TABLE IF EXISTS open_platform.schema_migration_checksums, open_platform.goose_db_version`); err != nil {
+			t.Fatal(err)
+		}
+		if err = postgres.Migrate(ctx, x.ownerPool); err != nil {
 			t.Fatal(err)
 		}
 		_, err = x.s.Decide(ctx, alice, c.ID, fmt.Sprintf("decide-legacy-%d", i), op.ConsentDecision{Decision: "approve", Scopes: scope})

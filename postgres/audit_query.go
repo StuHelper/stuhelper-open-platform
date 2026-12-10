@@ -2,14 +2,17 @@ package postgres
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	a "github.com/StuHelper/stuhelper-open-platform/auditquery"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	a "github.com/StuHelper/stuhelper-open-platform/auditquery"
+	"github.com/StuHelper/stuhelper-open-platform/postgres/internal/db"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 var _ a.Reader = (*Repository)(nil)
@@ -17,6 +20,7 @@ var _ a.Reader = (*Repository)(nil)
 func auditText(v string, n int) bool {
 	return len(v) <= n && utf8.ValidString(v) && !strings.ContainsFunc(v, unicode.IsControl)
 }
+
 func parseCanonicalUint(s string) (uint64, bool) {
 	v, err := strconv.ParseUint(s, 10, 64)
 	if err != nil || strconv.FormatUint(v, 10) != s {
@@ -24,6 +28,7 @@ func parseCanonicalUint(s string) (uint64, bool) {
 	}
 	return v, true
 }
+
 func validAuditSnapshot(v string) bool {
 	if !auditText(v, 256) {
 		return false
@@ -96,18 +101,19 @@ func (r *Repository) ReadAudit(ctx context.Context, q a.Request) (out a.Batch, e
 			}
 		}
 	}()
-	tx, err := r.DB.BeginTx(callCtx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	tx, err := r.Pool.BeginTx(callCtx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return out, err
 	}
-	defer tx.Rollback()
-	var epoch int64
-	if err = tx.QueryRowContext(callCtx, `SELECT revision FROM open_platform.audit_retention WHERE singleton`).Scan(&epoch); err != nil {
+	defer func() { _ = tx.Rollback(callCtx) }()
+	queries := db.New(tx)
+	epoch, err := queries.GetAuditRetentionRevision(callCtx)
+	if err != nil {
 		return out, err
 	}
 	var visibility string
 	if q.Snapshot == "" {
-		err = tx.QueryRowContext(callCtx, `SELECT pg_current_snapshot()::text`).Scan(&visibility)
+		visibility, err = queries.GetCurrentSnapshot(callCtx)
 		if err != nil {
 			return out, err
 		}
@@ -123,31 +129,47 @@ func (r *Repository) ReadAudit(ctx context.Context, q a.Request) (out a.Batch, e
 		return out, a.ErrUnavailable
 	}
 	scopes, _ := json.Marshal(append([]a.Scope{}, q.Scopes...))
-	var from, before any
+	var fromTS, beforeTS pgtype.Timestamptz
 	if !q.From.IsZero() {
-		from = q.From
+		fromTS = ts(q.From)
 	}
 	source, id := "", ""
 	if q.Before != nil {
-		before = q.Before.Time
+		beforeTS = ts(q.Before.Time)
 		source = q.Before.Source
 		id = q.Before.ID
 	}
-	rows, err := tx.QueryContext(callCtx, `SELECT id::text, audit_actor,audit_target,audit_action,audit_school,audit_group,reason,result,audit_time
- FROM open_platform.events a WHERE pg_visible_in_snapshot(recorded_xid,$1::pg_snapshot)
- AND EXISTS(SELECT 1 FROM jsonb_to_recordset($2::jsonb) s(school text,"group" text,module text) WHERE (s.school='*' OR s.school=a.audit_school) AND (s."group"='*' OR s."group"=a.audit_group) AND s.module IN ('*','open-platform'))
- AND ($3='' OR audit_actor=$3) AND ($4='' OR audit_target=$4) AND ($5='' OR audit_action=$5)
- AND ($6::timestamptz IS NULL OR audit_time >= $6) AND audit_time < $7
- AND ($8::timestamptz IS NULL OR (audit_time,'open-platform' COLLATE "C",id::text COLLATE "C") < ($8,$9::text COLLATE "C",$10::text COLLATE "C"))
- ORDER BY audit_time DESC,id::text COLLATE "C" DESC LIMIT $11`, visibility, scopes, q.Actor, q.Target, q.Action, from, q.Until, before, source, id, q.Limit)
+	rows, err := queries.ListAuditEvents(callCtx, db.ListAuditEventsParams{
+		Column1:   visibility,
+		Column2:   scopes,
+		Column3:   q.Actor,
+		Column4:   q.Target,
+		Column5:   q.Action,
+		Column6:   fromTS,
+		AuditTime: ts(q.Until),
+		Column8:   beforeTS,
+		Column9:   source,
+		Column10:  id,
+		Limit:     int32(q.Limit),
+	})
 	if err != nil {
 		return out, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		v := a.Record{Source: "open-platform", Scope: a.Scope{Module: "open-platform"}}
-		if err = rows.Scan(&v.ID, &v.Actor, &v.Target, &v.Action, &v.Scope.School, &v.Scope.Group, &v.Reason, &v.Result, &v.CreatedAt); err != nil {
-			return out, err
+	for _, row := range rows {
+		v := a.Record{
+			ID:     row.ID,
+			Source: "open-platform",
+			Actor:  row.AuditActor,
+			Target: row.AuditTarget,
+			Action: row.AuditAction,
+			Scope: a.Scope{
+				School: row.AuditSchool,
+				Group:  row.AuditGroup,
+				Module: "open-platform",
+			},
+			Reason:    row.Reason,
+			Result:    row.Result,
+			CreatedAt: row.AuditTime.Time.UTC(),
 		}
 		// Invalid or oversized free-text reasons are omitted from the public summary.
 		if !auditText(v.Reason, 512) {
@@ -155,9 +177,6 @@ func (r *Repository) ReadAudit(ctx context.Context, q a.Request) (out a.Batch, e
 		}
 		out.Records = append(out.Records, v)
 	}
-	if err = rows.Err(); err != nil {
-		return out, err
-	}
-	err = tx.Commit()
+	err = tx.Commit(callCtx)
 	return out, err
 }

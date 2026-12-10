@@ -4,8 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	op "github.com/StuHelper/stuhelper-open-platform"
-	"github.com/StuHelper/stuhelper-open-platform/sdk"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -14,6 +13,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	op "github.com/StuHelper/stuhelper-open-platform"
+	"github.com/StuHelper/stuhelper-open-platform/sdk"
+	"github.com/StuHelper/stuhelper-platform/transport"
 )
 
 type Handler struct {
@@ -248,8 +251,25 @@ func (s serverAdapter) ListApplications(w http.ResponseWriter, r *http.Request, 
 	s.respond(w, out, e)
 }
 func (s serverAdapter) GetOwnApplication(w http.ResponseWriter, r *http.Request, id sdk.ResourceIdPath) {
-	out, e := s.Service.Application(r.Context(), authFrom(r).principal, id)
-	s.respond(w, out, e)
+	p := authFrom(r).principal
+	out, e := s.Service.Application(r.Context(), p, id)
+	if e != nil {
+		s.failure(w, e)
+		return
+	}
+	quota := -1
+	if out.QuotaUsed != nil {
+		quota = *out.QuotaUsed
+	}
+	archived := int64(0)
+	if out.ArchivedAt != nil {
+		archived = out.ArchivedAt.UTC().UnixNano()
+	}
+	rev := fmt.Sprintf("app:%s:%d:%d:%s:%d:%d", out.ID, out.Revision, out.CredentialRevision, out.State, quota, archived)
+	w.Header().Del("Pragma")
+	transport.RespondConditionalRevision(w, r, "open-platform/app:"+p.Owner+":"+out.ID, rev, false, func() (any, error) {
+		return out, nil
+	})
 }
 func (s serverAdapter) ResubmitApplication(w http.ResponseWriter, r *http.Request, id sdk.ResourceIdPath, params sdk.ResubmitApplicationParams) {
 	var in op.ApplicationInput
@@ -437,8 +457,25 @@ func (s serverAdapter) ReadAuthorizedData(w http.ResponseWriter, r *http.Request
 }
 
 func (s serverAdapter) GetAdminApplication(w http.ResponseWriter, r *http.Request, id string) {
-	out, e := s.Service.AdminApplication(r.Context(), authFrom(r).principal, id)
-	s.respond(w, out, e)
+	p := authFrom(r).principal
+	out, e := s.Service.AdminApplication(r.Context(), p, id)
+	if e != nil {
+		s.failure(w, e)
+		return
+	}
+	reviewedAt := int64(0)
+	if out.ReviewedAt != nil {
+		reviewedAt = out.ReviewedAt.UTC().UnixNano()
+	}
+	rev := fmt.Sprintf("admin-app:%s:%d:%d:%s:%d:%d:%s:%d:%d:%d:%d",
+		out.ID, out.Revision, out.CredentialRevision, out.State, out.ActiveGrants,
+		out.UpdatedAt.UTC().UnixNano(), out.ReviewedBy, reviewedAt,
+		out.Policy.GrantSeconds, out.Policy.TokenSeconds, out.Policy.DailyQuota,
+	)
+	w.Header().Del("Pragma")
+	transport.RespondConditionalRevision(w, r, "open-platform/admin-app:"+p.Owner+":"+out.ID, rev, false, func() (any, error) {
+		return out, nil
+	})
 }
 func (s serverAdapter) ArchiveApplication(w http.ResponseWriter, r *http.Request, id string, params sdk.ArchiveApplicationParams) {
 	var in struct {
