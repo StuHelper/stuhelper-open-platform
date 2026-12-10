@@ -13,6 +13,7 @@ check: check-generated
 	pnpm exec stuhelper-check repository
 	node scripts/check-module.mjs
 	pnpm exec stuhelper-check docs
+	pnpm exec stuhelper-check standards --gates=go-pgxpool,go-sqlc,go-outbox,go-etag --require-outbox
 	test -z "$$(gofmt -l .)"
 	go vet ./...
 	go test -race ./...

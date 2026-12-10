@@ -11,7 +11,7 @@ func TestClosedOwnerExpiresOnlyAfterRecordedCompletion(t *testing.T) {
 	runtime, ownerDB := f.repo, f.db
 	ctx := t.Context()
 	var role string
-	if err := runtime.DB.QueryRowContext(ctx, "SELECT current_user").Scan(&role); err != nil {
+	if err := runtime.Pool.QueryRow(ctx, "SELECT current_user").Scan(&role); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ownerDB.ExecContext(ctx, "GRANT EXECUTE ON FUNCTION open_platform.mark_closure_completed(text,text,timestamptz),open_platform.prune_closure_markers(integer) TO "+pgx.Identifier{role}.Sanitize()); err != nil {

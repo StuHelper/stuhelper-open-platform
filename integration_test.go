@@ -11,7 +11,8 @@ import (
 	op "github.com/StuHelper/stuhelper-open-platform"
 	"github.com/StuHelper/stuhelper-open-platform/httpapi"
 	"github.com/StuHelper/stuhelper-open-platform/postgres"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -80,11 +81,12 @@ func (s *source) Read(ctx context.Context, owner, scope string, q op.Query) (op.
 }
 
 type fixture struct {
-	s      *op.Service
-	source *source
-	db     *sql.DB
-	repo   *postgres.Repository
-	clock  *atomic.Int64
+	s         *op.Service
+	source    *source
+	db        *sql.DB
+	ownerPool *pgxpool.Pool
+	repo      *postgres.Repository
+	clock     *atomic.Int64
 }
 
 func setup(t *testing.T) fixture {
@@ -93,53 +95,58 @@ func setup(t *testing.T) fixture {
 	if dsn == "" {
 		t.Fatal("isolated PostgreSQL required")
 	}
-	admin, e := sql.Open("pgx", dsn)
+	adminPool, e := pgxpool.New(context.Background(), dsn)
 	if e != nil {
 		t.Fatal(e)
 	}
 	name := fmt.Sprintf("openplat_%d", time.Now().UnixNano())
-	if _, e = admin.Exec(`CREATE DATABASE ` + name); e != nil {
+	if _, e = adminPool.Exec(context.Background(), `CREATE DATABASE `+name); e != nil {
+		adminPool.Close()
 		t.Fatal(e)
 	}
-	owner, e := sql.Open("pgx", dsn+" dbname="+name)
+	ownerPool, e := pgxpool.New(context.Background(), dsn+" dbname="+name)
 	if e != nil {
+		_, _ = adminPool.Exec(context.Background(), `DROP DATABASE `+name+` WITH(FORCE)`)
+		adminPool.Close()
 		t.Fatal(e)
 	}
+	owner := stdlib.OpenDBFromPool(ownerPool)
 	role := name + "_runtime"
 	t.Cleanup(func() {
 		owner.Close()
-		admin.Exec(`DROP DATABASE ` + name + ` WITH(FORCE)`)
-		admin.Exec(`DROP ROLE ` + role)
-		admin.Close()
+		ownerPool.Close()
+		_, _ = adminPool.Exec(context.Background(), `DROP DATABASE `+name+` WITH(FORCE)`)
+		_, _ = adminPool.Exec(context.Background(), `DROP ROLE `+role)
+		adminPool.Close()
 	})
 	for range 2 {
-		if e = postgres.Migrate(context.Background(), owner); e != nil {
+		if e = postgres.Migrate(context.Background(), ownerPool); e != nil {
 			t.Fatal(e)
 		}
 	}
-	if _, e = owner.Exec(`CREATE ROLE ` + role + ` LOGIN;REVOKE ALL ON SCHEMA public FROM PUBLIC;GRANT USAGE ON SCHEMA open_platform TO ` + role + `;GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA open_platform TO ` + role + `;GRANT USAGE ON ALL SEQUENCES IN SCHEMA open_platform TO ` + role + `;REVOKE UPDATE ON open_platform.events,open_platform.requests,open_platform.tokens FROM ` + role + `;CREATE SCHEMA foreign_data;CREATE TABLE foreign_data.secret(value text);`); e != nil {
+	if _, e = ownerPool.Exec(context.Background(), `CREATE ROLE `+role+` LOGIN;REVOKE ALL ON SCHEMA public FROM PUBLIC;GRANT USAGE ON SCHEMA open_platform TO `+role+`;GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA open_platform TO `+role+`;GRANT USAGE ON ALL SEQUENCES IN SCHEMA open_platform TO `+role+`;REVOKE UPDATE ON open_platform.events,open_platform.requests,open_platform.tokens FROM `+role+`;REVOKE DELETE,TRUNCATE ON open_platform.outbox_events,open_platform.inbox_revisions FROM `+role+`;REVOKE UPDATE,DELETE,TRUNCATE ON open_platform.inbox_receipts FROM `+role+`;GRANT EXECUTE ON FUNCTION open_platform.prune_delivered_outbox(timestamptz, integer) TO `+role+`;CREATE SCHEMA foreign_data;CREATE TABLE foreign_data.secret(value text);`); e != nil {
 		t.Fatal(e)
 	}
-	runtime, e := sql.Open("pgx", dsn+" dbname="+name+" user="+role)
+	runtimePool, e := pgxpool.New(context.Background(), dsn+" dbname="+name+" user="+role)
 	if e != nil {
 		t.Fatal(e)
 	}
-	t.Cleanup(func() { runtime.Close() })
-	repo := &postgres.Repository{DB: runtime}
+	t.Cleanup(func() { runtimePool.Close() })
+	repo := &postgres.Repository{Pool: runtimePool}
 	if e = repo.CheckRuntime(context.Background()); e != nil {
 		t.Fatal(e)
 	}
-	if e = (&postgres.Repository{DB: owner}).CheckRuntime(context.Background()); e == nil {
+	if e = (&postgres.Repository{Pool: ownerPool}).CheckRuntime(context.Background()); e == nil {
 		t.Fatal("migration identity accepted")
 	}
-	if _, e = runtime.Exec(`SELECT * FROM foreign_data.secret`); e == nil {
+	if _, e = runtimePool.Exec(context.Background(), `SELECT * FROM foreign_data.secret`); e == nil {
 		t.Fatal("foreign schema readable")
 	}
 	src := &source{}
 	clock := &atomic.Int64{}
 	clock.Store(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC).Unix())
 	s := &op.Service{Repo: repo, Source: src, CodeKey: []byte(strings.Repeat("k", 32)), Issuer: "https://issuer.example/open-platform", Now: func() time.Time { return time.Unix(clock.Load(), 0).UTC() }}
-	return fixture{s, src, owner, repo, clock}
+	return fixture{s: s, source: src, db: owner, ownerPool: ownerPool, repo: repo, clock: clock}
 }
 
 var ctx = context.Background()

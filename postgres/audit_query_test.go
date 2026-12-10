@@ -7,6 +7,7 @@ import (
 	"fmt"
 	a "github.com/StuHelper/stuhelper-open-platform/auditquery"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"os"
 	"strings"
@@ -33,13 +34,19 @@ func TestPublicAuditQuery(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer admin.Exec(`DROP DATABASE ` + name + ` WITH (FORCE)`)
-	cfg.Database = name
-	db := stdlib.OpenDB(*cfg)
+	ownerCfg, e := pgxpool.ParseConfig(dsn)
 	if e != nil {
 		t.Fatal(e)
 	}
+	ownerCfg.ConnConfig.Database = name
+	ownerPool, e := pgxpool.NewWithConfig(context.Background(), ownerCfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer ownerPool.Close()
+	db := stdlib.OpenDBFromPool(ownerPool)
 	defer db.Close()
-	if _, e = db.Exec(Schema); e != nil {
+	if e = Migrate(context.Background(), ownerPool); e != nil {
 		t.Fatal(e)
 	}
 	role := name + "_reader"
@@ -51,14 +58,22 @@ func TestPublicAuditQuery(t *testing.T) {
 	if _, e = db.Exec(`GRANT USAGE ON SCHEMA open_platform TO ` + role + `; GRANT SELECT ON open_platform.events,open_platform.audit_retention TO ` + role); e != nil {
 		t.Fatal(e)
 	}
-	cfg.User = role
-	runtimeDB := stdlib.OpenDB(*cfg)
-	defer runtimeDB.Close()
-	if _, e = runtimeDB.Exec(`DELETE FROM open_platform.events`); e == nil {
+	runtimeCfg, e := pgxpool.ParseConfig(dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	runtimeCfg.ConnConfig.Database = name
+	runtimeCfg.ConnConfig.User = role
+	runtimePool, e := pgxpool.NewWithConfig(context.Background(), runtimeCfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer runtimePool.Close()
+	if _, e = runtimePool.Exec(context.Background(), `DELETE FROM open_platform.events`); e == nil {
 		t.Fatal("runtime reader can delete audit")
 	}
 	ctx := context.Background()
-	repo := &Repository{DB: runtimeDB}
+	repo := &Repository{Pool: runtimePool}
 	at := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Hour)
 	put := func(tx interface {
 		ExecContext(context.Context, string, ...any) (sql.Result, error)
