@@ -43,6 +43,13 @@ SELECT owner_key, secret_hash, updated_at, reviewed_by, reviewed_at, document, t
 FROM open_platform.apps
 WHERE id = $1;
 
+-- name: GetAppRevisionMeta :one
+SELECT a.owner_key, a.state, a.revision, a.updated_at, a.reviewed_by, a.reviewed_at, a.archived_at,
+  COALESCE((a.document->>'credential_revision')::bigint, 0)::bigint AS credential_revision,
+  COALESCE((SELECT q.used FROM open_platform.quotas q WHERE q.app_id = a.id AND q.day = $2), 0)::integer AS quota_used
+FROM open_platform.apps a
+WHERE a.id = $1;
+
 -- name: ListApps :many
 SELECT owner_key, secret_hash, updated_at, reviewed_by, reviewed_at, document, terminated_at
 FROM open_platform.apps
@@ -281,7 +288,7 @@ WITH pending AS MATERIALIZED (
 )
 SELECT g.document, g.granted_at, g.updated_at, g.last_data_read_at
 FROM open_platform.grants g
-JOIN (SELECT id FROM candidates ORDER BY id LIMIT $2) c ON c.id = g.id
+WHERE g.id = ANY(ARRAY(SELECT id FROM candidates ORDER BY id LIMIT $2))
 ORDER BY g.id;
 
 -- name: CountPendingConsents :one

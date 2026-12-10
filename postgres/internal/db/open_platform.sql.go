@@ -341,6 +341,48 @@ func (q *Queries) GetApp(ctx context.Context, id string) (GetAppRow, error) {
 	return i, err
 }
 
+const getAppRevisionMeta = `-- name: GetAppRevisionMeta :one
+SELECT a.owner_key, a.state, a.revision, a.updated_at, a.reviewed_by, a.reviewed_at, a.archived_at,
+  COALESCE((a.document->>'credential_revision')::bigint, 0)::bigint AS credential_revision,
+  COALESCE((SELECT q.used FROM open_platform.quotas q WHERE q.app_id = a.id AND q.day = $2), 0)::integer AS quota_used
+FROM open_platform.apps a
+WHERE a.id = $1
+`
+
+type GetAppRevisionMetaParams struct {
+	ID  string
+	Day string
+}
+
+type GetAppRevisionMetaRow struct {
+	OwnerKey           string
+	State              string
+	Revision           int64
+	UpdatedAt          pgtype.Timestamptz
+	ReviewedBy         string
+	ReviewedAt         pgtype.Timestamptz
+	ArchivedAt         pgtype.Timestamptz
+	CredentialRevision int64
+	QuotaUsed          int32
+}
+
+func (q *Queries) GetAppRevisionMeta(ctx context.Context, arg GetAppRevisionMetaParams) (GetAppRevisionMetaRow, error) {
+	row := q.db.QueryRow(ctx, getAppRevisionMeta, arg.ID, arg.Day)
+	var i GetAppRevisionMetaRow
+	err := row.Scan(
+		&i.OwnerKey,
+		&i.State,
+		&i.Revision,
+		&i.UpdatedAt,
+		&i.ReviewedBy,
+		&i.ReviewedAt,
+		&i.ArchivedAt,
+		&i.CredentialRevision,
+		&i.QuotaUsed,
+	)
+	return i, err
+}
+
 const getAuditRetentionRevision = `-- name: GetAuditRetentionRevision :one
 SELECT revision FROM open_platform.audit_retention WHERE singleton
 `
@@ -1151,7 +1193,7 @@ WITH pending AS MATERIALIZED (
 )
 SELECT g.document, g.granted_at, g.updated_at, g.last_data_read_at
 FROM open_platform.grants g
-JOIN (SELECT id FROM candidates ORDER BY id LIMIT $2) c ON c.id = g.id
+WHERE g.id = ANY(ARRAY(SELECT id FROM candidates ORDER BY id LIMIT $2))
 ORDER BY g.id
 `
 

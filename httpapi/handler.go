@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -252,23 +251,14 @@ func (s serverAdapter) ListApplications(w http.ResponseWriter, r *http.Request, 
 }
 func (s serverAdapter) GetOwnApplication(w http.ResponseWriter, r *http.Request, id sdk.ResourceIdPath) {
 	p := authFrom(r).principal
-	out, e := s.Service.Application(r.Context(), p, id)
+	rev, e := s.Service.ApplicationETag(r.Context(), p, id)
 	if e != nil {
 		s.failure(w, e)
 		return
 	}
-	quota := -1
-	if out.QuotaUsed != nil {
-		quota = *out.QuotaUsed
-	}
-	archived := int64(0)
-	if out.ArchivedAt != nil {
-		archived = out.ArchivedAt.UTC().UnixNano()
-	}
-	rev := fmt.Sprintf("app:%s:%d:%d:%s:%d:%d", out.ID, out.Revision, out.CredentialRevision, out.State, quota, archived)
 	w.Header().Del("Pragma")
-	transport.RespondConditionalRevision(w, r, "open-platform/app:"+p.Owner+":"+out.ID, rev, false, func() (any, error) {
-		return out, nil
+	transport.RespondConditionalRevision(w, r, "open-platform/app:"+p.Owner+":"+id, rev, false, func() (any, error) {
+		return s.Service.Application(r.Context(), p, id)
 	})
 }
 func (s serverAdapter) ResubmitApplication(w http.ResponseWriter, r *http.Request, id sdk.ResourceIdPath, params sdk.ResubmitApplicationParams) {
@@ -458,23 +448,14 @@ func (s serverAdapter) ReadAuthorizedData(w http.ResponseWriter, r *http.Request
 
 func (s serverAdapter) GetAdminApplication(w http.ResponseWriter, r *http.Request, id string) {
 	p := authFrom(r).principal
-	out, e := s.Service.AdminApplication(r.Context(), p, id)
+	rev, e := s.Service.AdminApplicationETag(r.Context(), p, id)
 	if e != nil {
 		s.failure(w, e)
 		return
 	}
-	reviewedAt := int64(0)
-	if out.ReviewedAt != nil {
-		reviewedAt = out.ReviewedAt.UTC().UnixNano()
-	}
-	rev := fmt.Sprintf("admin-app:%s:%d:%d:%s:%d:%d:%s:%d:%d:%d:%d",
-		out.ID, out.Revision, out.CredentialRevision, out.State, out.ActiveGrants,
-		out.UpdatedAt.UTC().UnixNano(), out.ReviewedBy, reviewedAt,
-		out.Policy.GrantSeconds, out.Policy.TokenSeconds, out.Policy.DailyQuota,
-	)
 	w.Header().Del("Pragma")
-	transport.RespondConditionalRevision(w, r, "open-platform/admin-app:"+p.Owner+":"+out.ID, rev, false, func() (any, error) {
-		return out, nil
+	transport.RespondConditionalRevision(w, r, "open-platform/admin-app:"+p.Owner+":"+id, rev, false, func() (any, error) {
+		return s.Service.AdminApplication(r.Context(), p, id)
 	})
 }
 func (s serverAdapter) ArchiveApplication(w http.ResponseWriter, r *http.Request, id string, params sdk.ArchiveApplicationParams) {
