@@ -224,6 +224,28 @@ func (t *transaction) App(id string) (op.AppRecord, error) {
 	return decodeAppFields(row.OwnerKey, row.SecretHash, row.UpdatedAt, row.ReviewedBy, row.ReviewedAt, row.Document, row.TerminatedAt)
 }
 
+func (t *transaction) AppRevisionMeta(id, day string) (op.AppRevisionMeta, error) {
+	row, e := t.q.GetAppRevisionMeta(t.ctx, db.GetAppRevisionMetaParams{ID: id, Day: day})
+	if e != nil {
+		return op.AppRevisionMeta{}, safe(e)
+	}
+	var updatedAt time.Time
+	if row.UpdatedAt.Valid {
+		updatedAt = row.UpdatedAt.Time.UTC()
+	}
+	return op.AppRevisionMeta{
+		Owner:              row.OwnerKey,
+		State:              row.State,
+		Revision:           row.Revision,
+		CredentialRevision: row.CredentialRevision,
+		QuotaUsed:          int(row.QuotaUsed),
+		UpdatedAt:          updatedAt,
+		ReviewedBy:         row.ReviewedBy,
+		ReviewedAt:         fromTSPtr(row.ReviewedAt),
+		ArchivedAt:         fromTSPtr(row.ArchivedAt),
+	}, nil
+}
+
 func (t *transaction) Apps(owner string, admin bool, after string, limit int) ([]op.AppRecord, error) {
 	rows, e := t.q.ListApps(t.ctx, db.ListAppsParams{
 		OwnerKey: owner,

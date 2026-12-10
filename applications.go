@@ -2,6 +2,7 @@ package openplatform
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -109,6 +110,34 @@ func (s *Service) Application(ctx context.Context, p Principal, id string) (Appl
 	})
 	return out, e
 }
+func (s *Service) ApplicationETag(ctx context.Context, p Principal, id string) (string, error) {
+	if !validOwner(p.Owner) {
+		return "", ErrUnauthenticated
+	}
+	if !validID(id) {
+		return "", ErrInput
+	}
+	var rev string
+	e := s.sharedTransaction(ctx, p.Owner, id, func(t Transaction) error {
+		if e := s.activeOwner(t, p.Owner); e != nil {
+			return e
+		}
+		meta, e := t.AppRevisionMeta(id, s.now().Format("2006-01-02"))
+		if e != nil {
+			return e
+		}
+		if meta.Owner != p.Owner && !p.Admin {
+			return ErrNotFound
+		}
+		archived := int64(0)
+		if meta.ArchivedAt != nil {
+			archived = meta.ArchivedAt.UTC().UnixNano()
+		}
+		rev = fmt.Sprintf("app:%s:%d:%d:%s:%d:%d", id, meta.Revision, meta.CredentialRevision, meta.State, meta.QuotaUsed, archived)
+		return nil
+	})
+	return rev, e
+}
 func parseAppCursor(after string) (AppCursor, error) {
 	if after == "" {
 		return AppCursor{}, nil
@@ -143,6 +172,40 @@ func (s *Service) AdminApplication(ctx context.Context, p Principal, id string) 
 		return e
 	})
 	return out, e
+}
+func (s *Service) AdminApplicationETag(ctx context.Context, p Principal, id string) (string, error) {
+	if !validOwner(p.Owner) {
+		return "", ErrUnauthenticated
+	}
+	if !p.Admin {
+		return "", WithReason(ErrForbidden, "admin_required")
+	}
+	if !validID(id) {
+		return "", ErrInput
+	}
+	var rev string
+	e := s.sharedTransaction(ctx, p.Owner, id, func(t Transaction) error {
+		if e := s.activeOwner(t, p.Owner); e != nil {
+			return e
+		}
+		meta, e := t.AppRevisionMeta(id, s.now().Format("2006-01-02"))
+		if e != nil {
+			return e
+		}
+		reviewedAt := int64(0)
+		if meta.ReviewedAt != nil {
+			reviewedAt = meta.ReviewedAt.UTC().UnixNano()
+		}
+		archived := int64(0)
+		if meta.ArchivedAt != nil {
+			archived = meta.ArchivedAt.UTC().UnixNano()
+		}
+		rev = fmt.Sprintf("admin-app:%s:%d:%d:%s:%d:%s:%d:%d",
+			id, meta.Revision, meta.CredentialRevision, meta.State,
+			meta.UpdatedAt.UTC().UnixNano(), meta.ReviewedBy, reviewedAt, archived)
+		return nil
+	})
+	return rev, e
 }
 func (s *Service) AdminApplications(ctx context.Context, p Principal, f AdminAppFilter) (Page[AdminApplication], error) {
 	var out Page[AdminApplication]

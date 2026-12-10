@@ -3,11 +3,13 @@ package openplatform_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	op "github.com/StuHelper/stuhelper-open-platform"
 	"github.com/StuHelper/stuhelper-open-platform/httpapi"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -161,7 +163,13 @@ func TestNoticesPreventUnauthenticatedAppEnumerationAvoidLockContentionAndElimin
 		t.Fatalf("expected all 5 notices persisted with seen_at, unseen=%d", unseen)
 	}
 
-	// 5. A-10(2): Seed 1,500 active unexpired grants and verify idle Work() reads < 20 tuples from open_platform.grants!
+	// 5. A-10(2): Seed 1,500 active unexpired grants and 1,500 idle apps, disable autovacuum on these isolated tables
+	// so background autovacuum never pollutes pg_stat_user_tables, and assert both EXPLAIN (ANALYZE, BUFFERS) and pg_stat_user_tables!
+	for _, tbl := range []string{"open_platform.grants", "open_platform.apps", "open_platform.owners", "open_platform.invalid_revisions"} {
+		if _, err := x.db.Exec(`ALTER TABLE ` + tbl + ` SET (autovacuum_enabled = false)`); err != nil {
+			t.Fatal(err)
+		}
+	}
 	future := s.Now().Add(time.Hour)
 	if _, err := x.db.Exec(`INSERT INTO open_platform.grants(id,app_id,owner_key,app_revision,state,expires_at,document)
 		SELECT 'bulk-grant-'||n::text, $1, 'bulk-owner-'||n::text, $2, 'active', $3,
@@ -173,9 +181,87 @@ func TestNoticesPreventUnauthenticatedAppEnumerationAvoidLockContentionAndElimin
         SELECT 'idle-app-'||n,'idle-owner-'||n,'active',3,'','{}'::jsonb FROM generate_series(1,1500) n`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := x.db.Exec(`ANALYZE open_platform.grants, open_platform.apps, open_platform.owners`); err != nil {
+	if _, err := x.db.Exec(`VACUUM (ANALYZE) open_platform.grants, open_platform.apps, open_platform.owners, open_platform.invalid_revisions`); err != nil {
 		t.Fatal(err)
 	}
+
+	// Verify ListWorkCandidates execution plan uses index scans with 0 actual rows and < 25 shared buffer hits.
+	var explainRaw []byte
+	explainSQL := `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+WITH pending AS MATERIALIZED (
+  SELECT id, revision, state FROM open_platform.apps WHERE revision_work_pending ORDER BY id LIMIT $2
+), invalid AS MATERIALIZED (
+  SELECT a.id AS app_id, stale.id FROM pending a CROSS JOIN LATERAL (
+    (SELECT id FROM open_platform.grants WHERE app_id = a.id AND state = 'active' AND a.state <> 'active' ORDER BY app_revision, id LIMIT $2)
+    UNION ALL
+    (SELECT id FROM open_platform.grants WHERE app_id = a.id AND state = 'active' AND a.state = 'active' AND app_revision < a.revision ORDER BY app_revision, id LIMIT $2)
+    UNION ALL
+    (SELECT id FROM open_platform.grants WHERE app_id = a.id AND state = 'active' AND a.state = 'active' AND app_revision > a.revision ORDER BY app_revision DESC, id LIMIT $2)
+  ) stale
+), drained AS (
+  UPDATE open_platform.apps a SET revision_work_pending = false FROM pending p
+  WHERE a.id = p.id AND a.revision = p.revision AND a.state = p.state
+    AND NOT EXISTS (SELECT 1 FROM invalid i WHERE i.app_id = p.id)
+), cleared_revisions AS (
+  DELETE FROM open_platform.invalid_revisions WHERE (app_id, revision) IN (
+    SELECT i.app_id, i.revision FROM open_platform.invalid_revisions i
+    WHERE NOT EXISTS (SELECT 1 FROM open_platform.grants g WHERE g.state = 'active' AND g.app_id = i.app_id AND g.app_revision = i.revision)
+    LIMIT $2)
+), candidates AS (
+  (SELECT g.id FROM open_platform.grants g WHERE g.state = 'active' AND g.expires_at <= $1 ORDER BY g.expires_at, g.id LIMIT $2)
+  UNION
+  (SELECT id FROM invalid LIMIT $2)
+  UNION
+  (SELECT g.id FROM open_platform.owners u JOIN LATERAL (SELECT g.id FROM open_platform.grants g WHERE g.state = 'active' AND g.owner_key = u.owner_key ORDER BY g.id LIMIT $2) g ON true WHERE u.closed LIMIT $2)
+  UNION
+  (SELECT g.id FROM open_platform.owners d JOIN open_platform.apps a ON a.owner_key = d.owner_key JOIN LATERAL (SELECT g.id FROM open_platform.grants g WHERE g.state = 'active' AND g.app_id = a.id ORDER BY g.app_revision, g.id LIMIT $2) g ON true WHERE d.closed LIMIT $2)
+)
+SELECT g.document, g.granted_at, g.updated_at, g.last_data_read_at
+FROM open_platform.grants g
+WHERE g.id = ANY(ARRAY(SELECT id FROM candidates ORDER BY id LIMIT $2))
+ORDER BY g.id`
+	if err := x.db.QueryRow(explainSQL, s.Now(), 100).Scan(&explainRaw); err != nil {
+		t.Fatal(err)
+	}
+	type planNode struct {
+		NodeType       string     `json:"Node Type"`
+		RelationName   string     `json:"Relation Name"`
+		ActualRows     float64    `json:"Actual Rows"`
+		SharedHitBlks  int64      `json:"Shared Hit Blocks"`
+		SharedReadBlks int64      `json:"Shared Read Blocks"`
+		Plans          []planNode `json:"Plans"`
+	}
+	var explainDoc []struct {
+		Plan planNode `json:"Plan"`
+	}
+	if err := json.Unmarshal(explainRaw, &explainDoc); err != nil || len(explainDoc) == 0 {
+		t.Fatalf("failed to decode EXPLAIN JSON: err=%v raw=%s", err, string(explainRaw))
+	}
+	rootPlan := explainDoc[0].Plan
+	if rootPlan.ActualRows != 0 {
+		t.Fatalf("expected 0 actual rows from idle ListWorkCandidates, got %.0f", rootPlan.ActualRows)
+	}
+	if rootPlan.SharedHitBlks+rootPlan.SharedReadBlks >= 25 {
+		t.Fatalf("expected < 25 buffer pages touched by idle ListWorkCandidates, got hit=%d read=%d", rootPlan.SharedHitBlks, rootPlan.SharedReadBlks)
+	}
+	var sawIndexScan bool
+	var walkPlan func(n planNode)
+	walkPlan = func(n planNode) {
+		if n.NodeType == "Seq Scan" && (n.RelationName == "grants" || n.RelationName == "apps") {
+			t.Fatalf("forbidden Seq Scan on open_platform.%s in ListWorkCandidates plan: %s", n.RelationName, string(explainRaw))
+		}
+		if strings.Contains(n.NodeType, "Index") {
+			sawIndexScan = true
+		}
+		for _, child := range n.Plans {
+			walkPlan(child)
+		}
+	}
+	walkPlan(rootPlan)
+	if !sawIndexScan {
+		t.Fatalf("expected Index Scan / Index Only Scan in ListWorkCandidates plan: %s", string(explainRaw))
+	}
+
 	if _, err := x.db.Exec(`SELECT pg_stat_force_next_flush()`); err != nil {
 		t.Fatal(err)
 	}
