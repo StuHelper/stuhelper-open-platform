@@ -257,9 +257,12 @@ func (s serverAdapter) GetOwnApplication(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	w.Header().Del("Pragma")
-	transport.RespondConditionalRevision(w, r, "open-platform/app:"+p.Owner+":"+id, rev, false, func() (any, error) {
+	if err := transport.RespondConditionalRevision(w, r, "open-platform/app:"+p.Owner+":"+id, rev, false, func() (any, error) {
 		return s.Service.Application(r.Context(), p, id)
-	})
+	}); err != nil {
+		w.Header().Set("Pragma", "no-cache")
+		s.failure(w, err)
+	}
 }
 func (s serverAdapter) ResubmitApplication(w http.ResponseWriter, r *http.Request, id sdk.ResourceIdPath, params sdk.ResubmitApplicationParams) {
 	var in op.ApplicationInput
@@ -454,9 +457,12 @@ func (s serverAdapter) GetAdminApplication(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	w.Header().Del("Pragma")
-	transport.RespondConditionalRevision(w, r, "open-platform/admin-app:"+p.Owner+":"+id, rev, false, func() (any, error) {
+	if err := transport.RespondConditionalRevision(w, r, "open-platform/admin-app:"+p.Owner+":"+id, rev, false, func() (any, error) {
 		return s.Service.AdminApplication(r.Context(), p, id)
-	})
+	}); err != nil {
+		w.Header().Set("Pragma", "no-cache")
+		s.failure(w, err)
+	}
 }
 func (s serverAdapter) ArchiveApplication(w http.ResponseWriter, r *http.Request, id string, params sdk.ArchiveApplicationParams) {
 	var in struct {

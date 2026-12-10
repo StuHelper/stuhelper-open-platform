@@ -57,6 +57,9 @@ func (r *Repository) Cleanup(ctx context.Context, now time.Time, limit int) (int
 		func() (int64, error) {
 			return q.DeleteArchivedApps(ctx, db.DeleteArchivedAppsParams{ArchivedAt: yearAgo, Limit: lim})
 		},
+		func() (int64, error) {
+			return q.PruneDeliveredOutbox(ctx, db.PruneDeliveredOutboxParams{Column1: ts(now.Add(-90 * 24 * time.Hour)), Column2: lim})
+		},
 	}
 	for _, step := range steps {
 		n, e := step()

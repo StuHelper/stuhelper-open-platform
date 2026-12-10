@@ -229,6 +229,18 @@ func TestOpenPlatformOutboxLeaseTakeoverDeadLetterAndInbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Verify Cleanup automatically prunes delivered outbox rows older than 90 days.
+	if _, err := pool.Exec(ctx, `UPDATE open_platform.outbox_events SET sent_at = now() - interval '91 days' WHERE id = $1`, evID2); err != nil {
+		t.Fatal(err)
+	}
+	cleaned, err := repo.Cleanup(ctx, time.Now().UTC(), 100)
+	if err != nil || cleaned < 1 {
+		t.Fatalf("Cleanup expected to prune expired delivered outbox row, got %d err=%v", cleaned, err)
+	}
+	var remaining int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM open_platform.outbox_events WHERE id = $1`, evID2).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("expected evID2 pruned by Cleanup, got remaining=%d err=%v", remaining, err)
+	}
 	if q.WorkerID == "" {
 		t.Fatal("expected generated worker id")
 	}
