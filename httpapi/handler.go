@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	op "github.com/StuHelper/stuhelper-open-platform"
 	"github.com/StuHelper/stuhelper-open-platform/sdk"
@@ -149,6 +150,39 @@ func derefString(v *string) string {
 	return *v
 }
 
+var (
+	muxCacheMu sync.RWMutex
+	muxCache   = make(map[*op.Service]*http.ServeMux, 4)
+)
+
+func (h Handler) mux() *http.ServeMux {
+	muxCacheMu.RLock()
+	mux, ok := muxCache[h.Service]
+	muxCacheMu.RUnlock()
+	if ok {
+		return mux
+	}
+	built := http.NewServeMux()
+	adapter := serverAdapter{Handler: Handler{Service: h.Service}}
+	sdk.HandlerWithOptions(adapter, sdk.StdHTTPServerOptions{
+		BaseRouter: built,
+		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			adapter.failure(w, op.ErrInput)
+		},
+	})
+	muxCacheMu.Lock()
+	if existing, ok := muxCache[h.Service]; ok {
+		muxCacheMu.Unlock()
+		return existing
+	}
+	if len(muxCache) >= 64 {
+		clear(muxCache)
+	}
+	muxCache[h.Service] = built
+	muxCacheMu.Unlock()
+	return built
+}
+
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
@@ -163,13 +197,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, op.ErrNotFound)
 		return
 	}
-	mux := http.NewServeMux()
-	sdk.HandlerWithOptions(serverAdapter{Handler: h}, sdk.StdHTTPServerOptions{
-		BaseRouter: mux,
-		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			h.failure(w, op.ErrInput)
-		},
-	})
+	mux := h.mux()
 	_, pattern := mux.Handler(r)
 	spec, ok := contractRoutes[pattern]
 	if !ok {

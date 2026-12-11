@@ -18,7 +18,7 @@ type failingAppTx struct {
 
 func (f failingAppTx) Closed(string) (bool, error) { return false, nil }
 
-func (f failingAppTx) AppRevisionMeta(string, string) (op.AppRevisionMeta, error) {
+func (f failingAppTx) AppRevisionMeta(string, string, time.Time) (op.AppRevisionMeta, error) {
 	return op.AppRevisionMeta{
 		Owner:    "owner-1",
 		State:    "active",
