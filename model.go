@@ -390,6 +390,7 @@ type AppRevisionMeta struct {
 	Revision           int64
 	CredentialRevision int64
 	QuotaUsed          int
+	ActiveGrants       int
 	UpdatedAt          time.Time
 	ReviewedBy         string
 	ReviewedAt         *time.Time
@@ -400,7 +401,7 @@ type Transaction interface {
 	Closed(string) (bool, error)
 	CloseOwner(string, string, time.Time) error
 	App(string) (AppRecord, error)
-	AppRevisionMeta(string, string) (AppRevisionMeta, error)
+	AppRevisionMeta(string, string, time.Time) (AppRevisionMeta, error)
 	Apps(string, bool, string, int) ([]AppRecord, error)
 	AdminApp(string, time.Time) (AdminApplication, error)
 	AdminApps(string, string, time.Time, AppCursor, int) ([]AdminApplication, error)

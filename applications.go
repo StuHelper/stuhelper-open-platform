@@ -122,7 +122,8 @@ func (s *Service) ApplicationETag(ctx context.Context, p Principal, id string) (
 		if e := s.activeOwner(t, p.Owner); e != nil {
 			return e
 		}
-		meta, e := t.AppRevisionMeta(id, s.now().Format("2006-01-02"))
+		now := s.now()
+		meta, e := t.AppRevisionMeta(id, now.Format("2006-01-02"), now)
 		if e != nil {
 			return e
 		}
@@ -188,7 +189,8 @@ func (s *Service) AdminApplicationETag(ctx context.Context, p Principal, id stri
 		if e := s.activeOwner(t, p.Owner); e != nil {
 			return e
 		}
-		meta, e := t.AppRevisionMeta(id, s.now().Format("2006-01-02"))
+		now := s.now()
+		meta, e := t.AppRevisionMeta(id, now.Format("2006-01-02"), now)
 		if e != nil {
 			return e
 		}
@@ -200,9 +202,9 @@ func (s *Service) AdminApplicationETag(ctx context.Context, p Principal, id stri
 		if meta.ArchivedAt != nil {
 			archived = meta.ArchivedAt.UTC().UnixNano()
 		}
-		rev = fmt.Sprintf("admin-app:%s:%d:%d:%s:%d:%s:%d:%d",
+		rev = fmt.Sprintf("admin-app:%s:%d:%d:%s:%d:%s:%d:%d:%d",
 			id, meta.Revision, meta.CredentialRevision, meta.State,
-			meta.UpdatedAt.UTC().UnixNano(), meta.ReviewedBy, reviewedAt, archived)
+			meta.UpdatedAt.UTC().UnixNano(), meta.ReviewedBy, reviewedAt, archived, meta.ActiveGrants)
 		return nil
 	})
 	return rev, e

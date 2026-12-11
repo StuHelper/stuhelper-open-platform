@@ -224,8 +224,8 @@ func (t *transaction) App(id string) (op.AppRecord, error) {
 	return decodeAppFields(row.OwnerKey, row.SecretHash, row.UpdatedAt, row.ReviewedBy, row.ReviewedAt, row.Document, row.TerminatedAt)
 }
 
-func (t *transaction) AppRevisionMeta(id, day string) (op.AppRevisionMeta, error) {
-	row, e := t.q.GetAppRevisionMeta(t.ctx, db.GetAppRevisionMetaParams{ID: id, Day: day})
+func (t *transaction) AppRevisionMeta(id, day string, now time.Time) (op.AppRevisionMeta, error) {
+	row, e := t.q.GetAppRevisionMeta(t.ctx, db.GetAppRevisionMetaParams{ID: id, Day: day, ExpiresAt: ts(now)})
 	if e != nil {
 		return op.AppRevisionMeta{}, safe(e)
 	}
@@ -239,6 +239,7 @@ func (t *transaction) AppRevisionMeta(id, day string) (op.AppRevisionMeta, error
 		Revision:           row.Revision,
 		CredentialRevision: row.CredentialRevision,
 		QuotaUsed:          int(row.QuotaUsed),
+		ActiveGrants:       int(row.ActiveGrants),
 		UpdatedAt:          updatedAt,
 		ReviewedBy:         row.ReviewedBy,
 		ReviewedAt:         fromTSPtr(row.ReviewedAt),

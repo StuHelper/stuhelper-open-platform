@@ -46,8 +46,14 @@ WHERE id = $1;
 -- name: GetAppRevisionMeta :one
 SELECT a.owner_key, a.state, a.revision, a.updated_at, a.reviewed_by, a.reviewed_at, a.archived_at,
   COALESCE((a.document->>'credential_revision')::bigint, 0)::bigint AS credential_revision,
-  COALESCE((SELECT q.used FROM open_platform.quotas q WHERE q.app_id = a.id AND q.day = $2), 0)::integer AS quota_used
+  COALESCE((SELECT q.used FROM open_platform.quotas q WHERE q.app_id = a.id AND q.day = $2), 0)::integer AS quota_used,
+  (CASE WHEN a.state = 'active' AND NOT COALESCE(d.closed, false) THEN (
+    SELECT count(*) FROM open_platform.grants g
+    LEFT JOIN open_platform.owners u ON u.owner_key = g.owner_key
+    WHERE g.app_id = a.id AND g.state = 'active' AND g.app_revision = a.revision AND g.expires_at > $3 AND NOT COALESCE(u.closed, false)
+  ) ELSE 0 END)::bigint AS active_grants
 FROM open_platform.apps a
+LEFT JOIN open_platform.owners d ON d.owner_key = a.owner_key
 WHERE a.id = $1;
 
 -- name: ListApps :many
